@@ -1,0 +1,65 @@
+# Spend: setup (about 15 minutes)
+
+An automatic spending tracker for iPhone: bank SMS -> Shortcuts -> Scriptable -> Apple Card-style widgets.
+All data stays in your iCloud Drive. Nothing is sent anywhere.
+
+## 1. Install the scripts
+1. On your iPhone install **Scriptable** (free, App Store). Open it once, then enable iCloud in its settings.
+2. Copy these 4 files into **iCloud Drive > Scriptable** (on Windows: iCloud for Windows, folder `iCloud Drive\Scriptable`):
+   `Spend.js`, `SpendCore.js`, `SpendArt.js`, `SpendDash.js`.
+   They appear in Scriptable as Spend, SpendCore, SpendArt, SpendDash. Keep the names exactly.
+3. In Scriptable tap **Spend**. A menu appears. Try **Preview with demo data**, then **Preview Small / Medium / Large widget** (these use your real, still empty data).
+
+## 2. Add the widgets
+- Long-press the Home Screen > + > **Scriptable** > pick Small, Medium or Large > Add.
+- Long-press the new widget > Edit Widget: **Script = Spend**, **When Interacting = Run Script**.
+- Optional **Parameter** (words can be combined, e.g. `avenir readable`):
+  - `demo`: show demo data until real transactions arrive.
+  - `readable`: darker area behind the text. The default is full-vibrance colour, where the white total on the orange corner is only about 2.3:1 contrast (same trade-off as your approved card).
+  - `flat`: plain black/white background instead of the gradient.
+  - Font: default is SF Pro Bold (Apple's own widget font). Try `rounded` or `avenir` if you prefer another.
+- What each size shows: Small and Medium are the approved card (month, total, "Spent this month · N days left"). Large adds the card plus a text list of categories. No charts or bars anywhere.
+- Lock Screen: long-press the Lock Screen > Customize > add a Scriptable widget (circular, rectangular or inline), Script = Spend. The ring shows how much of your monthly budget is used.
+
+## 3. Make iPhone feed it your bank SMS (the important part)
+Create one shortcut, then one automation per trigger phrase.
+
+**Shortcut "Log Spend"** (Shortcuts app > + )
+1. Action **Run Script** (from Scriptable) > Script: **Spend** > Parameter: **Shortcut Input**.
+That is the whole shortcut. The script appends the SMS to `inbox.log`, ignores OTPs, failed payments and promos, drops duplicates, and, only when it does not recognise the payee, sends you a notification "₹20 to Gokul, tap to choose a category".
+
+**Automations** (Shortcuts > Automation > + > Personal Automation > **Message**)
+1. Message Contains: `debited` > Next > Run Shortcut **Log Spend** (input: Shortcut Input) > turn on **Run Immediately** (called "Confirm Before Run" off on newest iOS) and turn **Notify When Run** off. Allow running when locked if iOS offers it.
+2. Repeat for `Sent Rs`, `Spent` and `paid`. The trigger is a plain phrase match (no wildcards), which is why there is one automation per phrase. Alternatively use **Sender** and type your bank's sender ID.
+
+**If Run Script flashes open the Scriptable app** and that annoys you, use the fallback that never touches Scriptable:
+Shortcut actions: **Format Date** (Current Date, ISO 8601) > **Text** with three lines: the formatted date, `Shortcut Input`, `@@@@` > **Append to File** > pick `iCloud Drive/Scriptable/spend/inbox.log` (Scriptable creates it the first time you open Spend). You lose the instant "unknown payee" notification; the widget's "N to review" chip covers it.
+
+**Test without waiting for a real SMS:** make a shortcut with a Text action containing
+`Sent Rs.20.00 From HDFC Bank A/C *1234 To TEST On 09/12/26 Ref 123456789012` > Run Script Spend (Parameter: that text). Run it, open Spend, and check the numbers.
+
+## 4. Teach it who is who (once per payee)
+- Tap the notification, or the **N to review** chip on the Large widget, or Spend > Review.
+- Pick a category. Then choose **Always** (e.g. "Sri Murugan Tea Stall" = Cafes), **Only under ₹X** (for a person like "Gokul" who is a tea shop owner: small amounts become Cafes, a ₹5,000 transfer stays "needs review"), or **Just this time**.
+- Cash or anything with no SMS: Spend > **Add expense**, or put this in an Action Button / Back Tap shortcut:
+  `scriptable:///run?scriptName=Spend&mode=add&amount=50&cat=food&note=Tea` (leave amount out to be asked).
+  Categories: food, clothes, groceries, transport, bills, entertainment, health, travel, people, cash.
+
+## 5. Settings
+Spend > Settings: monthly budget (default ₹25,000) and the day your month starts (default 1). The month resets automatically; nothing is deleted, so Week/Month/Year history keeps growing.
+
+## What is where
+| File (iCloud Drive/Scriptable/spend/) | Purpose |
+|---|---|
+| inbox.log | every raw SMS, with timestamp (source of truth; you can fix the parser and reprocess) |
+| rules.json | learned payee/VPA -> category rules |
+| overrides.json | one-off corrections |
+| settings.json | budget, month start day |
+
+## Honest limits
+- **Tested here:** the parser, categorizer, month maths, dedupe and the whole script against a mock of Scriptable, plus the gradient and the dashboard rendering in a browser. **Not tested:** on a real iPhone, with your banks' real SMS, or the Shortcuts automation. Expect to adjust the regexes in `SpendCore.js` (`extractPayee`, `findAmount`) after you see your own messages.
+- The sample SMS in the tests are modelled on common formats, not copied from your banks.
+- iOS decides when widgets refresh (roughly every 15+ minutes); opening Spend always shows fresh data.
+- Widget amounts use the normal system digits, so columns line up by right-alignment, not true tabular figures (the dashboard does use tabular figures).
+- Widgets cannot animate or blur; the gradient is drawn as an image. The dashboard (WebView) has the interactive parts.
+- Only debits count as spending. Credits and refunds are stored but ignored for now.

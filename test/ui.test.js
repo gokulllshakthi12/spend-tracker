@@ -1,0 +1,189 @@
+// Run: node spend/test/ui.test.js
+// Executes the real Spend.js against a mock of the Scriptable runtime and checks every widget family, the
+// Shortcut ingest path, the review flow and add-expense. Mocks only cover what Spend.js uses.
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const assert = require("assert");
+
+let pass = 0, fail = 0;
+const results = [];
+function t(name, fn) { results.push([name, fn]); }
+
+// ---------------------------------------------------------------- Scriptable mock
+class Color {
+  constructor(hex, a) { this.hex = hex; this.a = a === undefined ? 1 : a; }
+  static dynamic(l, d) { const c = new Color(d.hex, d.a); c.light = l; return c; }
+  static white() { return new Color("#FFFFFF"); }
+}
+class Size { constructor(w, h) { this.width = w; this.height = h; } }
+class Rect { constructor(x, y, w, h) { Object.assign(this, { x, y, width: w, height: h }); } }
+class DrawContext {
+  constructor() { this.ops = 0; this.size = new Size(0, 0); }
+  setFillColor() {} fillRect() { this.ops++; } fillEllipse() { this.ops++; }
+  getImage() { return { drawn: this.ops, w: this.size.width, h: this.size.height }; }
+}
+const Font = new Proxy(function Font(n, s) { this.name = n; this.size = s; }, { get: (t, name) => (name in t ? t[name] : (size) => ({ name, size })) });
+
+class El {
+  constructor(kind, props) { this.kind = kind; this.children = []; Object.assign(this, props || {}); }
+  _add(kind, props) { const e = new El(kind, props); this.children.push(e); return e; }
+  addText(s) { const e = this._add("text", { text: s }); e.rightAlignText = e.centerAlignText = e.leftAlignText = () => {}; return e; }
+  addStack() { const e = this._add("stack"); e.layoutHorizontally = e.layoutVertically = e.centerAlignContent = e.topAlignContent = e.bottomAlignContent = () => {}; e.setPadding = () => {}; return e; }
+  addSpacer(n) { return this._add("spacer", { n }); }
+  addImage(img) { const e = this._add("image", { img }); e.applyFittingContentMode = e.applyFillingContentMode = () => {}; return e; }
+  addProgress(v, o) { const e = this._add("progress", { v, o }); e.addText = s => El.prototype.addText.call(e, s); return e; }
+  setPadding() {}
+  presentSmall() { return Promise.resolve(); } presentMedium() { return Promise.resolve(); } presentLarge() { return Promise.resolve(); }
+  walk(fn) { fn(this); this.children.forEach(c => c.walk(fn)); }
+  texts() { const out = []; this.walk(e => { if (e.kind === "text") out.push(e.text); }); return out; }
+}
+class ListWidget extends El { constructor() { super("widget"); } }
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "spend-"));
+const FM = {
+  documentsDirectory: () => tmp, joinPath: (a, b) => path.join(a, b),
+  fileExists: p => fs.existsSync(p), readString: p => fs.readFileSync(p, "utf8"),
+  writeString: (p, s) => fs.writeFileSync(p, s), createDirectory: (p) => fs.mkdirSync(p, { recursive: true }),
+  isFileStoredIniCloud: () => false, isFileDownloaded: () => true, downloadFileFromiCloud: async () => {},
+};
+let queue = []; // scripted answers for Alert.presentSheet / presentAlert
+let alertsSeen = [];
+class Alert {
+  constructor() { this.actions = []; this.fields = []; this.title = ""; this.message = ""; }
+  addAction(s) { this.actions.push(s); } addCancelAction(s) { this.cancel = s; }
+  addTextField(ph, v) { const f = { ph, v, setDecimalPadKeyboard() {}, setNumberPadKeyboard() {} }; this.fields.push(f); return f; }
+  textFieldValue(i) { return this._vals ? this._vals[i] : this.fields[i].v; }
+  async _ans() { alertsSeen.push(this); const a = queue.shift(); if (a && a.vals) this._vals = a.vals; return a === undefined ? -1 : (typeof a === "object" ? a.i : a); }
+  presentSheet() { return this._ans(); } presentAlert() { return this._ans(); }
+}
+let notifications = [];
+class Notification { async schedule() { notifications.push(this); } }
+class DateFormatter { string(d) { return d.toISOString(); } }
+let webviews = [];
+const WebView = { loadHTML: async (html) => { webviews.push(html); } };
+
+let setWidget = null, shortcutOut = null;
+Object.assign(globalThis, {
+  Color, Size, Rect, DrawContext, Font, ListWidget, Alert, Notification, DateFormatter, WebView,
+  FileManager: { iCloud: () => FM, local: () => FM },
+  URLScheme: { forRunningScript: () => "scriptable:///run?scriptName=Spend" },
+  Script: { setWidget: w => { setWidget = w; }, complete: () => {}, setShortcutOutput: s => { shortcutOut = s; } },
+  importModule: name => require(path.join(__dirname, "..", name + ".js")),
+});
+
+const src = fs.readFileSync(path.join(__dirname, "..", "Spend.js"), "utf8");
+const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+async function run(opts) {
+  setWidget = null; shortcutOut = null;
+  globalThis.config = { runsInWidget: !!opts.family, widgetFamily: opts.family || null };
+  globalThis.args = { queryParameters: opts.q || {}, widgetParameter: opts.param || null, shortcutParameter: opts.sms };
+  await new AsyncFunction(src)();
+  return { widget: setWidget, out: shortcutOut };
+}
+
+const SMS = "Sent Rs.20.00 From HDFC Bank A/C *1234 To GOKUL K On 22/12/26 Ref 636912345678 Not You? Call 18002586161";
+
+// ---------------------------------------------------------------- tests
+t("every widget family renders with demo data", async () => {
+  for (const family of ["small", "medium", "large", "accessoryCircular", "accessoryRectangular", "accessoryInline"]) {
+    const { widget } = await run({ family, param: "demo" });
+    assert.ok(widget, family + " produced no widget");
+    const txt = widget.texts().join(" | ");
+    console.log("      " + family.padEnd(22) + txt.slice(0, 120));
+    assert.ok(widget.refreshAfterDate instanceof Date, family + " has no refreshAfterDate");
+  }
+});
+t("small widget shows total and a gradient background", async () => {
+  const { widget } = await run({ family: "small", param: "demo" });
+  assert.ok(widget.backgroundImage && widget.backgroundImage.drawn > 100, "gradient not drawn");
+  assert.ok(widget.texts().some(s => /^₹[\d,]+$/.test(s)));
+  const flat = (await run({ family: "small", param: "demo flat" })).widget;
+  assert.ok(!flat.backgroundImage && flat.backgroundColor, "flat variant should use a colour");
+});
+t("no bar charts anywhere: small and medium have no image elements besides the gradient background", async () => {
+  for (const family of ["small", "medium", "large"]) {
+    const { widget } = await run({ family, param: "demo" });
+    let images = 0; widget.walk(e => { if (e.kind === "image") images++; });
+    assert.strictEqual(images, 0, family + " has " + images + " image elements");
+  }
+});
+t("font choice via widget parameter", async () => {
+  const sf = (await run({ family: "small", param: "demo" })).widget;
+  const av = (await run({ family: "small", param: "demo avenir" })).widget;
+  const hero = w => w.children.find(c => c.kind === "text" && /^₹/.test(c.text)).font;
+  assert.strictEqual(hero(sf).name, "boldSystemFont");
+  assert.strictEqual(hero(av).name, "AvenirNext-Bold");
+});
+t("empty state is friendly, not broken", async () => {
+  const { widget } = await run({ family: "medium" });
+  assert.ok(widget.texts().includes("₹0"));
+  assert.ok(widget.texts().some(s => /Waiting for your first transaction/.test(s)));
+});
+t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async () => {
+  notifications = [];
+  const first = await run({ sms: SMS });
+  assert.ok(/₹20 · Gokul K · needs a category/.test(first.out), first.out);
+  assert.strictEqual(notifications.length, 1);
+  assert.ok(/mode=review/.test(notifications[0].openURL));
+  const inbox = fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8");
+  assert.ok(inbox.includes("636912345678") && inbox.includes("@@@@"));
+  const again = await run({ sms: SMS });
+  assert.strictEqual(again.out, "duplicate");
+  assert.strictEqual((await run({ sms: "123456 is your OTP" })).out, "ignored");
+});
+t("known merchant gets a category without a notification", async () => {
+  notifications = [];
+  const r = await run({ sms: "Spent Rs.342.00 On HDFC Bank Card x1234 At SWIGGY On 2026-12-22:13:12:11. Avl Lmt Rs.98,000." });
+  assert.ok(/Cafes & Food/.test(r.out), r.out);
+  assert.strictEqual(notifications.length, 0);
+});
+t("review flow: 'Only under' saves a capped payee rule and the widget recolours", async () => {
+  // the first review item is Gokul K (₹20). Pick Cafes & Food (index 0), then 'Only under ₹...' (index 1).
+  queue = [0, 1];
+  alertsSeen = [];
+  await run({ q: { mode: "review" } });
+  const rules = JSON.parse(fs.readFileSync(path.join(tmp, "spend", "rules.json"), "utf8"));
+  assert.deepStrictEqual(rules.payees["gokul k"], { cat: "food", maxAmount: 100 }, JSON.stringify(rules));
+  const { widget } = await run({ family: "large" });
+  assert.ok(widget.texts().some(s => /Cafes & Food/.test(s)), widget.texts().join("|"));
+});
+t("a large transfer to the same person is NOT called tea", async () => {
+  await run({ sms: "Sent Rs.5000.00 From HDFC Bank A/C *1234 To GOKUL K On 22/12/26 Ref 636912399999 Not You? Call 1800" });
+  const { widget } = await run({ family: "large" });
+  assert.ok(widget.texts().some(s => /to review/.test(s)), widget.texts().join("|"));
+});
+t("add expense via URL params works silently and via prompts", async () => {
+  await run({ q: { mode: "add", amount: "50", cat: "transport", note: "Auto" } });
+  assert.ok(fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8").includes("[manual:transport]"));
+  queue = [{ i: 0, vals: ["120.50", "Chai"] }, 0]; // fields, then category 0 = food
+  await run({ q: { mode: "add" } });
+  assert.ok(fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8").includes("Spent Rs.120.5 At Chai [manual:food]"));
+});
+t("dashboard HTML is produced with three ranges", async () => {
+  webviews = [];
+  queue = [-1];
+  await run({ q: { mode: "dashboard" } });
+  assert.strictEqual(webviews.length, 1);
+  const html = webviews[0];
+  assert.ok(html.includes("<!doctype html>") && html.includes('"week"') && html.includes('"year"'));
+  fs.mkdirSync(path.join(__dirname, "..", "preview"), { recursive: true });
+  fs.writeFileSync(path.join(__dirname, "..", "preview", "dashboard-real-data.html"), html);
+});
+t("demo dashboard writes a previewable HTML file", async () => {
+  webviews = [];
+  queue = [6, -1]; // menu item 'Preview with demo data', then Close
+  await run({});
+  const html = webviews[webviews.length - 1];
+  assert.ok(html, "no demo dashboard");
+  fs.writeFileSync(path.join(__dirname, "..", "preview", "dashboard-demo.html"), html);
+});
+
+(async () => {
+  for (const [name, fn] of results) {
+    try { await fn(); pass++; console.log("  ok  " + name); }
+    catch (e) { fail++; console.log("FAIL  " + name + "\n      " + (e.stack || e.message).split("\n").slice(0, 4).join("\n      ")); }
+  }
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();

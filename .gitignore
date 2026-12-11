@@ -1,0 +1,7 @@
+preview/
+
+# personal data the app writes: never commit
+inbox.log
+rules.json
+overrides.json
+settings.json
