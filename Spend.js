@@ -245,7 +245,7 @@ function buildWidget(family, st, param) {
   else if (family === "small") w = buildSmall(st, style, art);
   else w = buildMedium(st, style, art);
   // Earliest eligible refresh. Scriptable cannot force a WidgetKit reload on ingest.
-  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
+  w.refreshAfterDate = new Date(Date.now() + 60 * 1000);
   return w;
 }
 
@@ -396,12 +396,12 @@ async function runMenu() {
     a.title = "Spend";
     a.message = st.sum.count + " transactions this month · " + Core.fmtINR(st.sum.total) + (st.sum.review.count ? " · " + st.sum.review.count + " to review" : "");
     const items = [
-      ["Open dashboard", () => showDashboard(st)],
+      ["Open dashboard", async () => showDashboard(await loadState(false))],
       ["Review" + (st.sum.review.count ? " (" + st.sum.review.count + ")" : ""), () => runReview(st)],
       ["Add expense", () => runAdd({})],
-      ["Preview Small widget", () => buildWidget("small", st).presentSmall()],
-      ["Preview Medium widget", () => buildWidget("medium", st).presentMedium()],
-      ["Preview Large widget", () => buildWidget("large", st).presentLarge()],
+      ["Preview Small widget", async () => buildWidget("small", await loadState(false)).presentSmall()],
+      ["Preview Medium widget", async () => buildWidget("medium", await loadState(false)).presentMedium()],
+      ["Preview Large widget", async () => buildWidget("large", await loadState(false)).presentLarge()],
       ["Preview with demo data", async () => { const d = await loadState(true); await showDashboard(d); }],
       ["Settings", () => runSettings(st)],
       ["Where is my data?", () => note("Data folder", "iCloud Drive/Scriptable/spend\n\ninbox.log (raw SMS)\nrules.json (learned payees)\noverrides.json\nsettings.json")],

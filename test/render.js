@@ -151,3 +151,11 @@ const { CAT } = require("../SpendCore");
 card("entertainment-food", 338, 158, mk([
   ["food", CAT.food.color, 500], ["entertainment", CAT.entertainment.color, 2000],
 ]), []);
+
+const split = mk([["food", CAT.food.color, 50], ["entertainment", CAT.entertainment.color, 2050]]);
+const spec = Art.gradientSpec(split);
+const assert = require("assert");
+assert.strictEqual(spec.base, Art.shade(CAT.entertainment.color, -0.2));
+assert.ok(Art.gradientCss(spec).endsWith(spec.base));
+assert.ok(spec.blobs[1].rx < 0.25);
+card("entertainment-2050", 338, 158, split, []);
