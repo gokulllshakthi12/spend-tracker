@@ -254,7 +254,7 @@ function buildWidget(family, st, param) {
 }
 
 // ---------------------------------------------------------------- dashboard (WebView)
-async function showDashboard(st) {
+function dashboardData(st) {
   const now = st.now, todayMs = now.getTime();
   const sums = {
     week: Core.summarize(st.ledger, Core.rangeFor("week", now), now),
@@ -266,24 +266,49 @@ async function showDashboard(st) {
     month: Core.monthName(now),
     year: String(now.getFullYear()),
   };
-  const data = { cats: {}, order: Core.CATEGORIES.map(c => c.id), ranges: {}, gradients: {} };
+  const data = { demo: st.demo, cats: {}, order: Core.CATEGORIES.map(c => c.id), ranges: {}, gradients: {} };
   Core.CATEGORIES.forEach(c => data.cats[c.id] = { name: c.name, color: c.color });
   for (const k of Object.keys(sums)) {
     data.ranges[k] = Dash.rangeData(Core, sums[k], labels[k], todayMs);
     data.gradients[k] = Art.gradientCss(Art.gradientSpec(Core.sharesFor(sums[k])));
   }
-  await WebView.loadHTML(Dash.dashboardHtml(data), null, new Size(390, 844), false);
-  if (st.sum.review.count && !st.demo) {
-    const a = new Alert();
-    a.title = st.sum.review.count + " to review";
-    a.message = "Give these transactions a category so they show up in the right colour.";
-    a.addAction("Review now"); a.addCancelAction("Later");
-    if ((await a.presentAlert()) === 0) await runReview(await loadState(false));
+  return data;
+}
+
+async function showDashboard(st) {
+  const html = Dash.dashboardHtml(dashboardData(st));
+  if (st.demo) return WebView.loadHTML(html, null, new Size(390, 844), false);
+
+  const view = new WebView();
+  await view.loadHTML(html);
+  const closed = view.present(false).then(() => null);
+  // Wait for a single tap or dismissal. Never poll the WebView.
+  let update = "";
+  for (;;) {
+    const tap = view.evaluateJavaScript(update + "window.listenForSpendAction(completion)", true);
+    const action = await Promise.race([closed, tap]);
+    if (!action) return;
+    let editor = false;
+    if (action.type === "expense") await runAdd(action);
+    else if (action.type === "category") {
+      await saveCategory(action);
+      editor = true;
+    }
+    else if (action === "settings") editor = await moreOptions();
+    else if (action === "review") await runReview(await loadState(false));
+    else return;
+    const fresh = dashboardData(await loadState(false));
+    update = "window.updateSpend(" + JSON.stringify(fresh) + ");";
+    if (editor) update += "window.editCategories();";
   }
 }
 
 // ---------------------------------------------------------------- review (teach the app what a payee is)
-const PICKABLE = Core ? Core.CATEGORIES.filter(c => c.id !== "review") : [];
+if (Core) {
+  const categories = JSON.parse(await readText("categories.json", "{}"));
+  Object.values(categories).forEach(Core.applyCategory);
+}
+const pickable = () => Core.CATEGORIES.filter(c => c.id !== "review");
 function when(ts) {
   const d = new Date(ts), df = new DateFormatter(); df.dateFormat = "d MMM, h:mm a";
   return df.string(d);
@@ -297,11 +322,11 @@ async function runReview(st) {
     const a = new Alert();
     a.title = Core.fmtINR(t.amount, { paise: true }) + " · " + name;
     a.message = when(t.ts) + " · " + t.channel.toUpperCase() + (t.account ? " · A/c " + t.account : "") + "\nWhat was this?";
-    PICKABLE.forEach(c => a.addAction(c.name));
+    pickable().forEach(c => a.addAction(c.name));
     a.addCancelAction("Skip");
     const i = await a.presentSheet();
     if (i < 0) continue;
-    const cat = PICKABLE[i].id;
+    const cat = pickable()[i].id;
     const key = Core.payeeKey(t.payee);
     if (!key) { overrides[t.id] = cat; }
     else {
@@ -335,21 +360,19 @@ async function runAdd(q) {
   if (!(amount > 0)) {
     const a = new Alert(); a.title = "Add expense";
     const f1 = a.addTextField("Amount in ₹", ""); if (f1.setDecimalPadKeyboard) f1.setDecimalPadKeyboard();
-    a.addTextField("What for? (optional)", "");
     a.addAction("Next"); a.addCancelAction("Cancel");
     if ((await a.presentAlert()) < 0) return;
     amount = parseFloat(a.textFieldValue(0).replace(/,/g, ""));
-    label = a.textFieldValue(1);
     if (!(amount > 0)) { await note("Not added", "Enter an amount."); return; }
   }
   if (!cat) {
     const s = new Alert(); s.title = Core.fmtINR(amount, { paise: true }) + (label ? " · " + label : "");
     s.message = "Pick a category";
-    PICKABLE.forEach(c => s.addAction(c.name)); s.addCancelAction("Cancel");
+    pickable().forEach(c => s.addAction(c.name)); s.addCancelAction("Cancel");
     const i = await s.presentSheet(); if (i < 0) return;
-    cat = PICKABLE[i].id;
+    cat = pickable()[i].id;
   }
-  await appendInbox(new Date().toISOString(), "Spent Rs." + amount + " At " + (label || Core.CAT[cat].name) + " [manual:" + cat + "]");
+  await appendInbox(new Date().toISOString(), "Spent Rs." + amount + " At " + (label || "Expense") + " [manual:" + cat + "]");
   if (!q.amount) await note("Added", Core.fmtINR(amount, { paise: true }) + " · " + Core.CAT[cat].name);
 }
 
@@ -456,31 +479,50 @@ async function manageEntries() {
   writeText("deleted.json", JSON.stringify(next));
 }
 
-async function runMenu() {
-  let st = await loadState(false);
-  for (;;) {
-    const a = new Alert();
-    a.title = "Spend";
-    a.message = st.sum.count + " transactions this month · " + Core.fmtINR(st.sum.total) + (st.sum.review.count ? " · " + st.sum.review.count + " to review" : "");
-    const items = [
-      ["Open dashboard", async () => showDashboard(await loadState(false))],
-      ["Review" + (st.sum.review.count ? " (" + st.sum.review.count + ")" : ""), () => runReview(st)],
-      ["Add expense", () => runAdd({})],
-      ["Preview Small widget", async () => buildWidget("small", await loadState(false)).presentSmall()],
-      ["Preview Medium widget", async () => buildWidget("medium", await loadState(false)).presentMedium()],
-      ["Preview Large widget", async () => buildWidget("large", await loadState(false)).presentLarge()],
-      ["Preview with demo data", async () => { const d = await loadState(true); await showDashboard(d); }],
-      ["Settings", () => runSettings(st)],
-      ["Manage entries", manageEntries],
-      ["Where is my data?", () => note("Data folder", "iCloud Drive/Scriptable/spend\n\ninbox.log (raw SMS)\nrules.json (learned payees)\noverrides.json\nsettings.json")],
-    ];
-    items.forEach(i => a.addAction(i[0]));
-    a.addCancelAction("Close");
-    const i = await a.presentSheet();
-    if (i < 0) return;
-    await items[i][1]();
-    st = await loadState(false);
-  }
+async function actionMenu(title, message, items, cancel = "Back") {
+  const sheet = new Alert();
+  sheet.title = title;
+  if (message) sheet.message = message;
+  items.forEach(([label]) => sheet.addAction(label));
+  sheet.addCancelAction(cancel);
+  const choice = await sheet.presentSheet();
+  if (choice < 0) return false;
+  await items[choice][1]();
+  return true;
+}
+
+async function previews() {
+  await actionMenu("Previews", "", [
+    ["Demo dashboard", async () => showDashboard(await loadState(true))],
+    ["Small widget", async () => buildWidget("small", await loadState(false)).presentSmall()],
+    ["Medium widget", async () => buildWidget("medium", await loadState(false)).presentMedium()],
+    ["Large widget", async () => buildWidget("large", await loadState(false)).presentLarge()],
+  ]);
+}
+
+async function saveCategory(action) {
+  const saved = JSON.parse(await readText("categories.json", "{}"));
+  const name = String(action.name || "").trim();
+  if (!action.id && Core.CATEGORIES.some(c => c.name.toLowerCase() === name.toLowerCase()))
+    return note("Category already exists", "Choose a different name.");
+  const id = action.id || "custom" + Date.now().toString(36);
+  const item = { id, name: action.id ? Core.CAT[id].name : name, color: action.color };
+  Core.applyCategory(item);
+  saved[id] = item;
+  writeText("categories.json", JSON.stringify(saved));
+}
+
+async function moreOptions() {
+  let editor = false;
+  const items = [
+    ["Categories", () => { editor = true; }],
+    ["Manage entries", manageEntries],
+    ["Budget and month start", async () => runSettings(await loadState(false))],
+    ["Previews", previews],
+    ["Data location", () => note("Data location", "Files → iCloud Drive → Scriptable → spend")],
+  ];
+  await actionMenu("Settings", "", items);
+  return editor;
 }
 
 // ---------------------------------------------------------------- entry
@@ -511,9 +553,7 @@ if (importError) {
   await runReview(await loadState(false));
 } else if (q.mode === "add") {
   await runAdd(q);
-} else if (q.mode === "dashboard") {
-  await showDashboard(await loadState(false));
 } else {
-  await runMenu();
+  await showDashboard(await loadState(false));
 }
 Script.complete();

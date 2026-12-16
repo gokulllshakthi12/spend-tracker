@@ -24,7 +24,14 @@ function dashboardHtml(data) {
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:400 1rem/1.35 var(--text);-webkit-text-size-adjust:100%}
 body{padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));max-width:560px;margin:0 auto}
-h1{font:700 2.125rem/1.05 var(--text);letter-spacing:-.02em;margin:8px 0 14px}
+h1{font:700 2.125rem/1.05 var(--text);letter-spacing:-.02em;margin:0 auto 0 0}
+header{display:flex;align-items:center;gap:6px;margin:2px 0 14px}
+header button{border:0;background:var(--card);color:var(--fg);border-radius:50%;width:44px;height:44px;display:grid;place-items:center}
+header button:active,.chip:active{opacity:.55}
+header svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;width:23px;height:23px}
+#add{color:var(--bg);background:var(--fg)}
+#add svg{width:26px;height:26px}
+.chip{border:0;min-height:44px;align-items:center}
 .seg{position:relative;display:grid;grid-template-columns:repeat(3,1fr);background:var(--card);border-radius:10px;padding:2px;margin-bottom:16px}
 .seg button{position:relative;z-index:1;border:0;background:none;color:var(--fg);font:600 .8125rem/1 var(--text);padding:8px 0;border-radius:8px;cursor:pointer;transition:transform 100ms ease-out}
 .seg button:active{transform:scale(.97)}
@@ -49,17 +56,113 @@ h1{font:700 2.125rem/1.05 var(--text);letter-spacing:-.02em;margin:8px 0 14px}
 .empty{color:var(--sub);text-align:center;padding:28px 0}
 @media (prefers-reduced-motion: reduce){ *{transition:none!important} .hero .layer{transition:opacity .2s linear!important} }
 @media (prefers-contrast: more){ .sec,.seg{border:1px solid var(--sub)} }
+#editor{width:min(92%,390px);max-height:80vh;padding:20px;border:none;border-radius:24px;color:var(--fg);background:var(--card);font:inherit}
+#editor::backdrop{background:#0008;backdrop-filter:blur(8px)}
+#editor .panelTitle,.colorRow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#editor h2{font-size:1.3rem;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
+#editor button{cursor:pointer;color:#0a84ff;min-height:44px;font:600 1rem var(--text);border:0;background:transparent;padding:0}
+#editor label{display:block;font-size:.86rem;margin-top:16px}
+#editor input,#editor select,#editor .save{width:100%;border:0;border-radius:13px;background:var(--bg);color:var(--fg);font:400 1rem var(--text);padding:14px;margin-top:6px}
+#editor .save{margin-top:20px;background:#007aff;color:white;font-weight:600}
+#editor .colorRow{display:flex;font-size:1rem}
+#editor input[type=color]{width:68px;height:48px;padding:4px;margin:0}
+#editor #colors button{display:flex;align-items:center;text-align:left;gap:12px;color:inherit;font-weight:400;width:100%;border-top:1px solid var(--hair);overflow-wrap:anywhere}
+#colors button::before{content:"";flex:none;background:var(--swatch);width:20px;height:20px;border-radius:50%;box-shadow:0 0 0 1px #8885}
+#colors button::after{content:"›";margin-left:auto;color:var(--sub);font-size:22px}
 </style></head>
 <body>
-<h1>Spend</h1>
+<header><h1>${data.demo ? "Spend demo" : "Spend"}</h1>
+${data.demo ? "" : `<button id="settings" data-action="settings" aria-label="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.4"/><path d="M10 2h4l.6 2.4 1.8.8 2.2-1.3 2.7 2.8-1.2 2.1.7 1.6L23 11v3l-2.4.6-.8 1.8 1.1 2-2.8 2.8-2.1-1.3-1.6.7L14 23h-4l-.6-2.4-1.8-.8-2.1 1.2-2.7-2.7 1.2-2-.8-1.8L1 14v-3.5l2.4-.6.7-1.7-1.2-2 2.8-2.7 2.1 1.3 1.7-.6Z"/></svg></button>
+<button id="add" data-action="add" aria-label="Add expense"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>`}
+</header>
 <div class="seg" role="tablist"><i id="thumb"></i>
   <button role="tab" data-r="week">Week</button><button role="tab" data-r="month">Month</button><button role="tab" data-r="year">Year</button></div>
 <div class="hero" id="hero"><div class="layer" id="gA"></div><div class="layer" id="gB" style="opacity:0"></div>
   <div class="in"><div class="lbl" id="hLabel"></div><div><div class="big" id="hTotal"></div><div class="sub" id="hSub"></div></div></div></div>
 <div class="sec"><h2>Categories</h2><div class="rows" id="cats"></div><div id="rev"></div></div>
 <div class="sec"><h2>Recent</h2><div class="rows" id="recent"></div></div>
+<dialog id="editor" aria-label="Spend"></dialog>
 <script>
-const D = ${json};
+let D = ${json};
+let sendAction;
+window.listenForSpendAction = callback => { sendAction = callback; };
+function dispatch(action) {
+  if (!sendAction || D.demo) return;
+  const send = sendAction;
+  sendAction = null;
+  panel.close();
+  send(action);
+}
+const panel = document.getElementById("editor");
+function openPanel(title, body) {
+  panel.innerHTML = '<div class="panelTitle"><h2></h2><button type="button" id="dismiss">Done</button></div>'+body;
+  panel.querySelector("h2").textContent = title;
+  $("dismiss").onclick = () => panel.close();
+  if (!panel.open) panel.showModal();
+  panel.scrollTop = 0;
+}
+function categoryIds() { return D.order.filter(id => id !== "review"); }
+function addExpense() {
+  openPanel("Add expense", '<form><label>Amount in ₹<input id="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" required></label><label>Category<select id="category" required></select></label><button class="save">Add expense</button></form>');
+  $("dismiss").textContent = "Cancel";
+  const select = $("category"), amount = $("amount");
+  select.add(new Option("Choose category", ""));
+  for (const id of categoryIds()) select.add(new Option(D.cats[id].name, id));
+  amount.oninput = () => amount.setCustomValidity("");
+  panel.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    const raw = amount.value.trim();
+    if (!/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{2})*,[0-9]{3})(?:[.][0-9]{1,2})?$/.test(raw) ||
+        !(Number(raw.replace(/,/g,"")) > 0 && Number(raw.replace(/,/g,"")) <= 1e7)) {
+      amount.setCustomValidity("Enter ₹0.01 to ₹1,00,00,000 with up to two decimal places.");
+      amount.reportValidity();
+      return;
+    }
+    dispatch({type:"expense", amount:Number(raw.replace(/,/g,"")), cat:select.value});
+  };
+  amount.focus();
+}
+window.editCategories = function() {
+  openPanel("Categories", '<button id="create">+ New category</button><div id="colors"></div>');
+  $("create").onclick = () => colorEditor(null);
+  for (const id of categoryIds()) {
+    const button = document.createElement("button");
+    button.textContent = D.cats[id].name;
+    button.style.setProperty("--swatch", D.cats[id].color);
+    button.onclick = () => colorEditor(id);
+    $("colors").appendChild(button);
+  }
+};
+function colorEditor(id) {
+  const current = id && D.cats[id];
+  openPanel(current ? current.name : "New category", '<form>' +
+    (current ? '' : '<label>Category name<input id="catName" maxlength="32" required placeholder="e.g. Fitness"></label>') +
+    '<label class="colorRow">Category color<input id="color" type="color"></label><button class="save">Save</button></form>');
+  $("dismiss").textContent = "Back";
+  $("dismiss").onclick = window.editCategories;
+  $("color").value = current ? current.color : "#00B8A9";
+  if (!current) {
+    $("catName").oninput = () => $("catName").setCustomValidity("");
+    $("catName").focus();
+  }
+  panel.querySelector("form").onsubmit = event => {
+    event.preventDefault();
+    const name = current ? current.name : $("catName").value.trim();
+    if (!current && (!name || D.order.some(key => D.cats[key].name.toLowerCase() === name.toLowerCase()))) {
+      $("catName").setCustomValidity(name ? "That category already exists." : "Enter a name.");
+      $("catName").reportValidity();
+      return;
+    }
+    dispatch({type:"category",id,name,color:$("color").value});
+  };
+}
+document.addEventListener("click", event => {
+  const button = event.target.closest("[data-action]");
+  if (!button || !sendAction || D.demo) return;
+  if (button.dataset.action === "add") addExpense();
+  else dispatch(button.dataset.action);
+});
+window.updateSpend = data => { D = data; render(cur, false); };
 const $ = id => document.getElementById(id);
 const fmt = n => { const v=Math.round(Math.abs(n)).toString(); const l=v.slice(-3), r=v.slice(0,-3).replace(/\\B(?=(\\d{2})+(?!\\d))/g,","); return "₹"+(r?r+",":"")+l; };
 const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -68,6 +171,11 @@ let cur = "month", sel = -1, layerA = true;
 
 function setGradient(css){ const a=$(layerA?"gB":"gA"), b=$(layerA?"gA":"gB"); a.style.background=css; a.style.opacity=1; b.style.opacity=0; layerA=!layerA; }
 
+function escapeText(value){
+  const span = document.createElement("span");
+  span.textContent = value;
+  return span.innerHTML;
+}
 function render(r, first){
   const R = D.ranges[r]; cur = r;
   document.querySelectorAll(".seg button").forEach((b,i)=>{ if(b.dataset.r===r) $("thumb").style.transform="translateX("+(i*100)+"%)"; b.setAttribute("aria-selected", b.dataset.r===r); });
@@ -75,12 +183,13 @@ function render(r, first){
   $("hLabel").textContent = R.label;
   $("hTotal").textContent = fmt(R.total);
   $("hSub").textContent = r==="month" ? "Spent this month · "+R.daysLeft+" days left" : (r==="week" ? "Spent this week" : "Spent this year");
-  $("cats").innerHTML = R.byCat.length ? R.byCat.map(e=>{const c=D.cats[e.id];return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+c.name+'<small>'+e.count+(e.count===1?" transaction":" transactions")+'</small></span><span class="amt">'+fmt(e.amount)+'</span></div>';}).join("") : '<div class="empty">No spending yet</div>';
-  $("rev").innerHTML = R.review.count ? '<span class="chip">'+R.review.count+' to review</span>' : "";
-  $("recent").innerHTML = R.recent.length ? R.recent.slice(0,12).map(t=>{const c=D.cats[t.cat], d=new Date(t.ts);return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+(t.payee||"Unknown")+'<small>'+c.name+' · '+DAYS[d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()]+'</small></span><span class="amt">'+fmt(t.amount)+'</span></div>';}).join("") : '<div class="empty">Nothing here yet</div>';
+  $("cats").innerHTML = R.byCat.length ? R.byCat.map(e=>{const c=D.cats[e.id];return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+escapeText(c.name)+'<small>'+e.count+(e.count===1?" transaction":" transactions")+'</small></span><span class="amt">'+fmt(e.amount)+'</span></div>';}).join("") : '<div class="empty">No spending yet</div>';
+  $("rev").innerHTML = !D.demo && r === "month" && R.review.count
+    ? '<button class="chip" data-action="review">Review ('+R.review.count+')</button>' : "";
+  $("recent").innerHTML = R.recent.length ? R.recent.slice(0,12).map(t=>{const c=D.cats[t.cat], d=new Date(t.ts);return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+escapeText(t.payee||"Unknown")+'<small>'+escapeText(c.name)+' · '+DAYS[d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()]+'</small></span><span class="amt">'+fmt(t.amount)+'</span></div>';}).join("") : '<div class="empty">Nothing here yet</div>';
 }
 
-document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("pointerdown",()=>render(b.dataset.r,false)));
+document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>render(b.dataset.r,false)));
 render("month", true);
 </script></body></html>`;
 }

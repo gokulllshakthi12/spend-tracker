@@ -30,34 +30,12 @@ function rng(seed) { // mulberry32
 // Vibrant, full-strength category colours flowing like the approved card: the biggest category sits lower-left,
 // then top-left/centre, centre-right, lower-right, top-right and a small corner glow. Blob size follows spend share.
 const SLOTS = [
-  { x: 0.02, y: 1.00, rx: 0.95, ry: 1.15, size: 1.00 },
-  { x: 0.32, y: 0.00, rx: 0.70, ry: 0.85, size: 0.95 },
-  { x: 0.74, y: 0.52, rx: 0.52, ry: 0.80, size: 0.85 },
-  { x: 0.98, y: 0.88, rx: 0.46, ry: 0.62, size: 0.75 },
-  { x: 0.88, y: 0.06, rx: 0.42, ry: 0.55, size: 0.70 },
-  { x: 1.02, y: -0.02, rx: 0.26, ry: 0.34, size: 0.55 },
+  { x: 0.02, y: 1.00, rx: 0.95, ry: 1.15 },
+  { x: 0.32, y: 0.00, rx: 0.70, ry: 0.85 },
+  { x: 0.74, y: 0.52, rx: 0.52, ry: 0.80 },
+  { x: 0.98, y: 0.88, rx: 0.46, ry: 0.62 },
+  { x: 0.88, y: 0.06, rx: 0.42, ry: 0.55 },
 ];
-
-function emptyOrSingleGradient(cats) {
-  if (!cats.length) {
-    return { base: "#2C2C2E", blobs: [
-      { x: 0.2, y: 0.95, rx: 0.8, ry: 1.0, color: "#48484A", alpha: 0.95, share: 1, rank: 0 },
-      { x: 0.85, y: 0.1, rx: 0.7, ry: 0.9, color: "#3A3A3C", alpha: 0.95, share: 0.5, rank: 1 },
-    ] };
-  }
-  if (cats.length === 1) { // one colour only: give it light and deep variants so it still looks like a gradient
-    const c = cats[0].color;
-    cats = [cats[0], { id: "_a", color: shade(c, 0.35), share: cats[0].share * 0.6 }, { id: "_b", color: shade(c, -0.35), share: cats[0].share * 0.5 }];
-  }
-  const top = cats[0].share || 1;
-  const blobs = cats.map((c, i) => {
-    const s = SLOTS[i];
-    const k = s.size * (0.70 + 0.30 * Math.sqrt(c.share / top));
-    return { x: s.x, y: s.y, rx: s.rx * k, ry: s.ry * k, color: c.color, alpha: 0.98, id: c.id, share: c.share, rank: i };
-  });
-  blobs.sort((a, b) => b.rank - a.rank); // paint the smallest slots first so the largest category stays on top
-  return { base: shade((cats[1] || cats[0]).color, -0.25), blobs };
-}
 
 // CSS version of the same spec (used by the in-app dashboard WebView).
 function gradientCss(spec) {
@@ -97,9 +75,14 @@ function fillSoftBlob(dc, cx, cy, rx, ry, color, peak, scale) {
 function gradientSpec(byCat) {
   const cats = (byCat || []).filter(c => c.id !== "review" && c.share > 0)
     .sort((a, b) => b.share - a.share);
-  if (cats.length < 2) return emptyOrSingleGradient(cats.map(c => ({ ...c, share: 1 })));
+  if (!cats.length) {
+    return { base: "#2C2C2E", blobs: [
+      { x: 0.2, y: 0.95, rx: 0.8, ry: 1.0, color: "#48484A", alpha: 0.95, share: 1, rank: 0 },
+      { x: 0.85, y: 0.1, rx: 0.7, ry: 0.9, color: "#3A3A3C", alpha: 0.95, share: 0.5, rank: 1 },
+    ] };
+  }
   const total = cats.reduce((sum, c) => sum + c.share, 0);
-  const slots = SLOTS.slice(0, 5).concat([
+  const slots = SLOTS.concat([
     { x: 0.48, y: 0.94 }, { x: 0.05, y: 0.42 }, { x: 0.48, y: 0.45 },
     { x: 0.64, y: 0.06 }, { x: 0.98, y: 0.38 },
   ]);
@@ -107,7 +90,7 @@ function gradientSpec(byCat) {
   const distances = new Float64Array(n * n);
   const blobs = [];
   for (let i = cats.length - 1; i > 0; i--) {
-    const c = cats[i], slot = slots[i];
+    const c = cats[i], slot = slots[i] || { x: (i * 0.618034) % 1, y: (i * 0.414214) % 1 };
     const aspect = slot.rx ? slot.ry / slot.rx : 1.3;
     for (let j = 0; j < remaining.length; j++) {
       const dx = (j % n + 0.5) / n - slot.x;

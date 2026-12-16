@@ -17,6 +17,20 @@ const CATEGORIES = [
 ];
 const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 
+// Keep IDs stable so changing a colour also updates past spending.
+function applyCategory({ id, name, color }) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Invalid category colour");
+  if (CAT[id] && CAT[id].id === id && id !== "review") {
+    CAT[id].color = color;
+    return;
+  }
+  if (!/^custom[0-9a-z]+$/.test(id) || typeof name !== "string" || !name.trim() || name.length > 32)
+    throw new Error("Invalid category");
+  const category = { id, name: name.trim(), short: name.trim(), color };
+  CAT[id] = category;
+  CATEGORIES.push(category);
+}
+
 // Built-in merchant keywords. Matched on word boundaries against payee + VPA.
 const KEYWORDS = {
   food: ["swiggy", "zomato", "tea", "chai", "cafe", "coffee", "bakery", "restaurant", "biryani", "kitchen", "juice",
@@ -123,7 +137,7 @@ function parseSms(raw) {
   let text = String(raw || "").replace(/\s+/g, " ").trim();
   if (!text) return null;
   let manualCat = null;
-  const mm = text.match(/\[manual:([a-z]+)\]/i);
+  const mm = text.match(/\[manual:([a-z0-9]+)\]/i);
   if (mm) { manualCat = mm[1].toLowerCase(); text = text.replace(mm[0], "").trim(); }
   if (OTP_RE.test(text) || IGNORE_RE.test(text)) return null;
 
@@ -211,6 +225,7 @@ function buildLedger(inboxText, rules, overrides) {
     const txn = Object.assign({ id, ts: r.ts }, p);
     const k = categorize(txn, rules, overrides);
     txn.cat = k.cat;
+    if (p.manualCat && p.text.endsWith(" At Expense")) txn.payee = CAT[k.cat].name;
     txn.source = k.source;
     txn.needsReview = k.cat === "review";
     out.push(txn);
@@ -333,7 +348,7 @@ function demoInbox(now) {
 }
 
 module.exports = {
-  CATEGORIES, CAT, KEYWORDS, payeeKey, hash, titleCase, fmtINR, fmtCompact, groupIndian,
+  applyCategory, CATEGORIES, CAT, KEYWORDS, payeeKey, hash, titleCase, fmtINR, fmtCompact, groupIndian,
   parseSms, parseInbox, isDuplicate, categorize, buildLedger, rangeFor, previousMonthRange, summarize,
   suggestCeiling, monthName, startOfDay, sharesFor, demoInbox,
 };

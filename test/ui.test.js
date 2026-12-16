@@ -55,14 +55,26 @@ class Alert {
   addAction(s) { this.actions.push(s); } addCancelAction(s) { this.cancel = s; }
   addTextField(ph, v) { const f = { ph, v, setDecimalPadKeyboard() {}, setNumberPadKeyboard() {} }; this.fields.push(f); return f; }
   textFieldValue(i) { return this._vals ? this._vals[i] : this.fields[i].v; }
-  async _ans() { alertsSeen.push(this); const a = queue.shift(); if (a && a.vals) this._vals = a.vals; return a === undefined ? -1 : (typeof a === "object" ? a.i : a); }
+  async _ans() { alertsSeen.push(this); const a = queue.shift(); if (typeof a === "string") { assert.ok(this.actions.includes(a), a); return this.actions.indexOf(a); } if (a && a.vals) this._vals = a.vals; return a === undefined ? -1 : (typeof a === "object" ? a.i : a); }
   presentSheet() { return this._ans(); } presentAlert() { return this._ans(); }
 }
 let notifications = [];
 class Notification { async schedule() { notifications.push(this); } }
 class DateFormatter { string(d) { return d.toISOString(); } }
 let webviews = [];
-const WebView = { loadHTML: async (html) => { webviews.push(html); } };
+let taps = [], updates = [];
+class WebView {
+  static async loadHTML(html) { webviews.push(html); }
+  async loadHTML(html) { webviews.push(html); }
+  present() { return new Promise(resolve => { this.close = resolve; }); }
+  async evaluateJavaScript(code, callback) {
+    assert.ok(callback && code.endsWith("window.listenForSpendAction(completion)"));
+    if (code.startsWith("window.updateSpend(")) updates.push(code);
+    if (taps.length) return taps.shift();
+    this.close();
+    return new Promise(() => {});
+  }
+}
 
 let setWidget = null, shortcutOut = null;
 Object.assign(globalThis, {
@@ -144,6 +156,14 @@ t("empty state is friendly, not broken", async () => {
   assert.strictEqual(amountText(widget), "₹0");
   assert.ok(widget.texts().some(s => /Waiting for your first transaction/.test(s)));
 });
+t("Spend opens directly and settings leads to previews", async () => {
+  alertsSeen = [];
+  taps = ["settings"];
+  queue = ["Previews", -1];
+  await run({});
+  assert.ok(webviews.at(-1).includes('aria-label="Add expense"'));
+  assert.deepStrictEqual(alertsSeen.map(a => a.title), ["Settings", "Previews"]);
+});
 t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async () => {
   notifications = [];
   const first = await run({ sms: SMS });
@@ -159,6 +179,13 @@ t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async 
   const again = await run({ sms: SMS });
   assert.strictEqual(again.out, "duplicate");
   assert.strictEqual((await run({ sms: "123456 is your OTP" })).out, "ignored");
+});
+t("Review appears with the pending count", async () => {
+  alertsSeen = [];
+  queue = [-1];
+  await run({});
+  assert.ok(webviews.at(-1).includes('"review":{"count":1}'));
+  assert.strictEqual(alertsSeen.length, 0);
 });
 t("known merchant gets a category without a notification", async () => {
   notifications = [];
@@ -184,9 +211,9 @@ t("a large transfer to the same person is NOT called tea", async () => {
 t("add expense via URL params works silently and via prompts", async () => {
   await run({ q: { mode: "add", amount: "50", cat: "transport", note: "Auto" } });
   assert.ok(fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8").includes("[manual:transport]"));
-  queue = [{ i: 0, vals: ["120.50", "Chai"] }, 0]; // fields, then category 0 = food
+  queue = [{ i: 0, vals: ["120.50"] }, 0]; // fields, then category 0 = food
   await run({ q: { mode: "add" } });
-  assert.ok(fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8").includes("Spent Rs.120.5 At Chai [manual:food]"));
+  assert.ok(fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8").includes("Spent Rs.120.5 At Expense [manual:food]"));
 });
 t("two quick payments with different references both reach the next widget", async () => {
   const first = await run({ sms: SMS.replace("636912345678", "636912345680").replace("20.00", "71.00") });
@@ -198,7 +225,7 @@ t("two quick payments with different references both reach the next widget", asy
 });
 t("cancel, delete one, clear month and undo without losing new payments", async () => {
   const total = async () => amountText((await run({ family: "medium" })).widget);
-  const manage = async (...answers) => { queue = [8, ...answers, -1]; await run({}); };
+  const manage = async (...answers) => { taps = ["settings"]; queue = ["Manage entries", ...answers]; await run({}); };
   const before = await total();
   await manage(0, 0, -1);
   assert.strictEqual(await total(), before);
@@ -213,6 +240,35 @@ t("cancel, delete one, clear month and undo without losing new payments", async 
   await manage(2, 0);
   assert.strictEqual(await total(), require("../SpendCore").fmtINR(Number(before.replace(/[₹,]/g, "")) + 42));
 });
+t("Add updates the open dashboard", async () => {
+  updates = [];
+  taps = [{ type: "expense", amount: 87, cat: "food" }];
+  await run({});
+  assert.strictEqual(updates.length, 1);
+  assert.ok(updates[0].includes('"amount":87'));
+});
+t("custom categories and edited colours survive a fresh import", async () => {
+  updates = [];
+  taps = ["settings", { type: "category", name: "Fitness", color: "#aa00bb" },
+    { type: "category", id: "food", color: "#012345" }];
+  queue = ["Categories"];
+  await run({});
+  assert.ok(updates[0].includes("window.editCategories()"));
+  const saved = JSON.parse(fs.readFileSync(path.join(tmp, "spend", "categories.json")));
+  const id = Object.keys(saved).find(key => key.startsWith("custom"));
+  delete require.cache[require.resolve("../SpendCore")];
+  taps = [{ type: "expense", amount: 1234, cat: id }];
+  await run({});
+  delete require.cache[require.resolve("../SpendCore")];
+  await run({});
+  const data = JSON.parse(webviews.at(-1).match(/let D = (.*);/)[1]);
+  assert.strictEqual(data.cats.food.color, "#012345");
+  assert.strictEqual(data.cats[id].color, "#aa00bb");
+  assert.strictEqual(data.ranges.month.byCat.find(c => c.id === id).amount, 1234);
+  assert.ok(data.ranges.month.recent.some(t => t.payee === "Fitness"));
+  assert.ok((await run({family:"medium"})).widget.backgroundImage);
+});
+
 t("dashboard HTML is produced with three ranges", async () => {
   webviews = [];
   queue = [-1];
@@ -225,7 +281,8 @@ t("dashboard HTML is produced with three ranges", async () => {
 });
 t("demo dashboard writes a previewable HTML file", async () => {
   webviews = [];
-  queue = [6, -1]; // menu item 'Preview with demo data', then Close
+  taps = ["settings"];
+  queue = ["Previews", "Demo dashboard"];
   await run({});
   const html = webviews[webviews.length - 1];
   assert.ok(html, "no demo dashboard");

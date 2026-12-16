@@ -6,7 +6,7 @@ You need the free Scriptable app and iCloud Drive. You can set up Spend entirely
 1. Install [Scriptable](https://apps.apple.com/app/scriptable/id1405459188), open it once and enable iCloud in its settings. Check that iCloud Drive is enabled on your phone.
 2. In Safari, [download Spend](https://github.com/gokulllshakthi12/spend-tracker/archive/refs/heads/main.zip). Open **Files → Downloads**, tap the ZIP to unzip it and open **spend-tracker-main**.
 3. Select `Spend.js`, `SpendCore.js`, `SpendArt.js` and `SpendDash.js`. Move the four files directly to **iCloud Drive → Scriptable**. Leave the test folder behind.
-4. In Scriptable tap **Spend → Preview with demo data**. Check that the dashboard opens with sample amounts. If you see a missing module error, check all four names, remove any duplicate suffixes like “ 2” and wait for iCloud to download the files.
+4. In Scriptable tap **Spend → Settings → Previews → Demo dashboard**. Check that the dashboard opens with sample amounts. If you see a missing module error, check all four names, remove any duplicate suffixes like “ 2” and wait for iCloud to download the files.
 
 ## 2. Add the widgets
 - Hold an empty Home Screen area, choose **Edit → Add Widget** (or **+**), select **Scriptable**, pick Small, Medium or Large and tap **Add Widget**.
@@ -20,21 +20,25 @@ In **Edit Widget → Parameter**, enter `readable` for a darker background behin
 
 ## 3. Record a purchase
 
-1. Open **Scriptable → Spend → Add expense**.
-2. Enter the amount in rupees. You can leave the description blank.
-3. Tap **Next**. Choose a category to save, or tap **Cancel** to discard the entry.
+1. Tap the widget or open **Scriptable → Spend**.
+2. Tap **+**, enter the amount in rupees and choose a category.
+3. Tap **Add expense** to save. To practise without changing your total, tap **Cancel** instead.
 
-Tap the widget or choose **Spend → Open dashboard** to see your latest total. Switch between **Week**, **Month** and **Year** to compare spending. The Home Screen widget becomes eligible to refresh after five minutes. iOS may wait longer.
+The dashboard shows your latest saved spending. Switch between **Week**, **Month** and **Year** to compare periods. The Home Screen widget becomes eligible to refresh after five minutes. iOS may wait longer.
 
-## 4. Set your budget
+## 4. Personalise Spend
 
-Open **Scriptable → Spend → Settings** to adjust the monthly budget and the day your spending month begins.
+Tap the gear to open **Settings**.
+
+- **Categories → New category** lets you choose a name and colour. Save it before entering the expense.
+- **Categories → an existing category** lets you change its colour. The new colour also applies to past spending.
+- **Budget and month start** lets you set your monthly budget and the day your spending month begins.
 
 ## 5. Correct or reset expenses
 
-Open **Scriptable → Spend → Manage entries**.
+Open **Settings → Manage entries**.
 
-- **Delete one expense** removes a mistake. Choose **Add expense** to enter the correction.
+- **Delete one expense** removes a mistake. Tap **+** on the dashboard to enter the correction.
 - **Clear this month** removes every expense in the current budget month. Check the count and total before confirming.
 - **Undo last deletion** restores the last expense or batch you removed.
 

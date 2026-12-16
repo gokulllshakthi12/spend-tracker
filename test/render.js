@@ -159,3 +159,10 @@ assert.strictEqual(spec.base, Art.shade(CAT.entertainment.color, -0.2));
 assert.ok(Art.gradientCss(spec).endsWith(spec.base));
 assert.ok(spec.blobs[1].rx < 0.25);
 card("entertainment-2050", 338, 158, split, []);
+
+// A second category only adds an accent. The dominant colour stays identical.
+const weekly = Art.gradientSpec(mk([["entertainment", CAT.entertainment.color, 2000]]));
+assert.strictEqual(weekly.base, spec.base);
+assert.deepStrictEqual(weekly.blobs, spec.blobs.slice(0, 1));
+const many = Array.from({length: 14}, (_, i) => ({id: "custom" + i, share: 1/14, color: "#ff3344"}));
+assert.strictEqual(Art.gradientSpec(many).blobs.length, many.length);
