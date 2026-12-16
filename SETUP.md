@@ -1,17 +1,18 @@
 # Spend: setup (about 15 minutes)
 
 An automatic spending tracker for iPhone: bank SMS -> Shortcuts -> Scriptable -> Apple Card-style widgets.
-All data stays in your iCloud Drive. Nothing is sent anywhere.
+Spend saves transaction messages in your own Scriptable folder, which syncs via iCloud when enabled. Never share that folder or paste your bank messages into an AI chat. Share the [public project link](https://github.com/gokulllshakthi12/spend-tracker) instead.
+
+You can use manual entry alone. Follow steps 1 and 2, then tap **Spend → Add expense**. Step 3 is optional.
 
 ## 1. Install the scripts
-1. On your iPhone install **Scriptable** (free, App Store). Open it once, then enable iCloud in its settings.
-2. Copy these 4 files into **iCloud Drive > Scriptable** (on Windows: iCloud for Windows, folder `iCloud Drive\Scriptable`):
-   `Spend.js`, `SpendCore.js`, `SpendArt.js`, `SpendDash.js`.
-   They appear in Scriptable as Spend, SpendCore, SpendArt, SpendDash. Keep the names exactly.
-3. In Scriptable tap **Spend**. A menu appears. Try **Preview with demo data**, then **Preview Small / Medium / Large widget** (these use your real, still empty data).
+1. Install [Scriptable](https://apps.apple.com/app/scriptable/id1405459188), open it once and enable iCloud in its settings. Check that iCloud Drive is enabled on your phone.
+2. In Safari, [download Spend](https://github.com/gokulllshakthi12/spend-tracker/archive/refs/heads/main.zip). Open **Files → Downloads**, tap the ZIP to unzip it and open **spend-tracker-main**.
+3. Select `Spend.js`, `SpendCore.js`, `SpendArt.js` and `SpendDash.js`. Move the four files directly to **iCloud Drive → Scriptable**. Leave the test folder behind.
+4. In Scriptable tap **Spend → Preview with demo data**. Check that the dashboard opens with sample amounts. If you see a missing module error, check all four names, remove any duplicate suffixes like “ 2” and wait for iCloud to download the files.
 
 ## 2. Add the widgets
-- Long-press the Home Screen > + > **Scriptable** > pick Small, Medium or Large > Add.
+- Hold an empty Home Screen area, choose **Edit → Add Widget** (or **+**), select **Scriptable**, pick Small, Medium or Large and tap **Add Widget**.
 - Long-press the new widget > Edit Widget: **Script = Spend**, **When Interacting = Run Script**.
 - Optional **Parameter** (words can be combined, e.g. `avenir readable`):
   - `demo`: show demo data until real transactions arrive.
@@ -22,11 +23,14 @@ All data stays in your iCloud Drive. Nothing is sent anywhere.
 - What each size shows: Small and Medium are the approved card (month, total, "Spent this month · N days left"). Large adds the card plus a text list of categories. No charts or bars anywhere.
 - Lock Screen: long-press the Lock Screen > Customize > add a Scriptable widget (circular, rectangular or inline), Script = Spend. The ring shows how much of your monthly budget is used.
 
-## 3. Make iPhone feed it your bank SMS (the important part)
+<a id="automatic-sms"></a>
+
+## 3. Automatically log bank SMS with Shortcuts
 Create one shortcut, then one automation per trigger phrase.
 
 **Shortcut "Log Spend"** (Shortcuts app > + )
-1. Action **Run Script** (from Scriptable) > Script: **Spend** > Parameter: **Shortcut Input**.
+1. Add a **Text** action and insert the **Shortcut Input** variable. If iOS offers message properties, select the message body.
+2. Add **Run Script** from Scriptable. Choose **Spend** and set **Parameter** to the **Text** result. Save as **Log Spend**.
 Optionally add **Show Notification** with the result of **Run Script** to see the updated monthly total immediately after each debit. This may expose payment details on your Lock Screen. The script appends the SMS to `inbox.log`, ignores OTPs, failed payments and promos, drops duplicates, and, only when it does not recognise the payee, sends you a notification "₹20 to Gokul, tap to choose a category".
 
 **Automations** (Shortcuts > Automation > + > Personal Automation > **Message**)
@@ -34,13 +38,13 @@ Optionally add **Show Notification** with the result of **Run Script** to see th
 2. Repeat for `Sent Rs`, `Spent` and `paid`. The trigger is a plain phrase match (no wildcards), which is why there is one automation per phrase. Alternatively use **Sender** and type your bank's sender ID.
 
 **If Run Script flashes open the Scriptable app** and that annoys you, use the fallback that never touches Scriptable:
-Shortcut actions: **Format Date** (Current Date, ISO 8601) > **Text** with three lines: the formatted date, `Shortcut Input`, `@@@@` > **Append to File** > pick `iCloud Drive/Scriptable/spend/inbox.log` (Scriptable creates it the first time you open Spend). You lose the instant "unknown payee" notification; the widget's "N to review" chip covers it.
+Shortcut actions: **Format Date** (Current Date, ISO 8601) > **Text** with three lines: the formatted date, `Shortcut Input`, `@@@@` > **Append to File** > pick `iCloud Drive/Scriptable/spend/inbox.log` (Scriptable creates it the first time you open Spend). You lose the instant "unknown payee" notification; open Spend → Review to categorize unknown payees.
 
-**Test without waiting for a real SMS:** make a shortcut with a Text action containing
+**Optional test that adds ₹20 to your actual ledger.** For a preview without saving an expense, use **Preview with demo data** instead. To test the automation input, make a shortcut with a Text action containing
 `Sent Rs.20.00 From HDFC Bank A/C *1234 To TEST On 09/12/26 Ref 123456789012` > Run Script Spend (Parameter: that text). Run it, open Spend, and check the numbers.
 
 ## 4. Teach it who is who (once per payee)
-- Tap the notification, or the **N to review** chip on the Large widget, or Spend > Review.
+- Tap the notification, or the **Review** option in Spend.
 - Pick a category. Then choose **Always** (e.g. "Sri Murugan Tea Stall" = Cafes), **Only under ₹X** (for a person like "Gokul" who is a tea shop owner: small amounts become Cafes, a ₹5,000 transfer stays "needs review"), or **Just this time**.
 - Cash or anything with no SMS: Spend > **Add expense**, or put this in an Action Button / Back Tap shortcut:
   `scriptable:///run?scriptName=Spend&mode=add&amount=50&cat=food&note=Tea` (leave amount out to be asked).
