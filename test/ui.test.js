@@ -109,9 +109,11 @@ t("no bar charts anywhere: small and medium have no image elements besides the g
   }
 });
 t("font choice via widget parameter", async () => {
-  const sf = (await run({ family: "small", param: "demo" })).widget;
+  const rounded = (await run({ family: "small", param: "demo" })).widget;
+  const sf = (await run({ family: "small", param: "demo sf" })).widget;
   const av = (await run({ family: "small", param: "demo avenir" })).widget;
   const hero = w => w.children.find(c => c.kind === "text" && /^₹/.test(c.text)).font;
+  assert.strictEqual(hero(rounded).name, "boldRoundedSystemFont");
   assert.strictEqual(hero(sf).name, "boldSystemFont");
   assert.strictEqual(hero(av).name, "AvenirNext-Bold");
 });
@@ -123,6 +125,10 @@ t("empty state is friendly, not broken", async () => {
 t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async () => {
   notifications = [];
   const first = await run({ sms: SMS });
+  assert.ok(first.out.includes("Month total ₹20"), first.out);
+  const fresh = (await run({ family: "medium" })).widget;
+  assert.ok(fresh.texts().includes("₹20"));
+  assert.ok(Math.abs(fresh.refreshAfterDate - Date.now() - 300000) < 5000);
   assert.ok(/₹20 · Gokul K · needs a category/.test(first.out), first.out);
   assert.strictEqual(notifications.length, 1);
   assert.ok(/mode=review/.test(notifications[0].openURL));
@@ -159,6 +165,14 @@ t("add expense via URL params works silently and via prompts", async () => {
   queue = [{ i: 0, vals: ["120.50", "Chai"] }, 0]; // fields, then category 0 = food
   await run({ q: { mode: "add" } });
   assert.ok(fs.readFileSync(path.join(tmp, "spend", "inbox.log"), "utf8").includes("Spent Rs.120.5 At Chai [manual:food]"));
+});
+t("two quick payments with different references both reach the next widget", async () => {
+  const first = await run({ sms: SMS.replace("636912345678", "636912345680").replace("20.00", "71.00") });
+  const next = await run({ sms: SMS.replace("636912345678", "636912345681").replace("20.00", "71.00") });
+  const total = result => Number(result.out.split("Month total ₹")[1].replace(/,/g, ""));
+  assert.strictEqual(total(next) - total(first), 71);
+  const fresh = (await run({ family: "medium" })).widget;
+  assert.ok(fresh.texts().includes(require("../SpendCore").fmtINR(total(next))));
 });
 t("dashboard HTML is produced with three ranges", async () => {
   webviews = [];

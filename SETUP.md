@@ -17,7 +17,8 @@ All data stays in your iCloud Drive. Nothing is sent anywhere.
   - `demo`: show demo data until real transactions arrive.
   - `readable`: darker area behind the text. The default is full-vibrance colour, where the white total on the orange corner is only about 2.3:1 contrast (same trade-off as your approved card).
   - `flat`: plain black/white background instead of the gradient.
-  - Font: default is SF Pro Bold (Apple's own widget font). Try `rounded` or `avenir` if you prefer another.
+  - The default font is SF Pro Rounded. Use `sf` for the original SF Pro or `avenir` for Avenir Next.
+- The gradient blends colours in proportion to categorized spending. For example, ₹2,000 in Entertainment and ₹500 in Food gives roughly 80% pink-red and 20% orange. Payments awaiting review count toward the total and gain a colour after categorization.
 - What each size shows: Small and Medium are the approved card (month, total, "Spent this month · N days left"). Large adds the card plus a text list of categories. No charts or bars anywhere.
 - Lock Screen: long-press the Lock Screen > Customize > add a Scriptable widget (circular, rectangular or inline), Script = Spend. The ring shows how much of your monthly budget is used.
 
@@ -26,7 +27,7 @@ Create one shortcut, then one automation per trigger phrase.
 
 **Shortcut "Log Spend"** (Shortcuts app > + )
 1. Action **Run Script** (from Scriptable) > Script: **Spend** > Parameter: **Shortcut Input**.
-That is the whole shortcut. The script appends the SMS to `inbox.log`, ignores OTPs, failed payments and promos, drops duplicates, and, only when it does not recognise the payee, sends you a notification "₹20 to Gokul, tap to choose a category".
+Optionally add **Show Notification** with the result of **Run Script** to see the updated monthly total immediately after each debit. This may expose payment details on your Lock Screen. The script appends the SMS to `inbox.log`, ignores OTPs, failed payments and promos, drops duplicates, and, only when it does not recognise the payee, sends you a notification "₹20 to Gokul, tap to choose a category".
 
 **Automations** (Shortcuts > Automation > + > Personal Automation > **Message**)
 1. Message Contains: `debited` > Next > Run Shortcut **Log Spend** (input: Shortcut Input) > turn on **Run Immediately** (called "Confirm Before Run" off on newest iOS) and turn **Notify When Run** off. Allow running when locked if iOS offers it.
@@ -59,7 +60,8 @@ Spend > Settings: monthly budget (default ₹25,000) and the day your month star
 ## Honest limits
 - **Tested here:** the parser, categorizer, month maths, dedupe and the whole script against a mock of Scriptable, plus the gradient and the dashboard rendering in a browser. **Not tested:** on a real iPhone, with your banks' real SMS, or the Shortcuts automation. Expect to adjust the regexes in `SpendCore.js` (`extractPayee`, `findAmount`) after you see your own messages.
 - The sample SMS in the tests are modelled on common formats, not copied from your banks.
-- iOS decides when widgets refresh (roughly every 15+ minutes); opening Spend always shows fresh data.
+- Spend requests a refresh after five minutes. iOS may wait longer. Tap the widget for the latest saved total.
+- Separate bank references count separately. Without a reference, matching alerts within two minutes can still merge, and delayed duplicate alerts can count twice.
 - Widget amounts use the normal system digits, so columns line up by right-alignment, not true tabular figures (the dashboard does use tabular figures).
 - Widgets cannot animate or blur; the gradient is drawn as an image. The dashboard (WebView) has the interactive parts.
 - Only debits count as spending. Credits and refunds are stored but ignored for now.

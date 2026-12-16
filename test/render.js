@@ -135,3 +135,19 @@ for (const { name, r } of results) {
   for (const z of r) console.log(`   ${z.zone.padEnd(26)} min ${z.min.toFixed(2)}  p5 ${z.p5.toFixed(2)}`);
 }
 console.log("\nwritten to", out);
+
+// A pure green channel isolates the second layer's actual contribution after drawing.
+for (const [w, h] of [[158, 158], [338, 158], [318, 150]]) {
+  for (const share of [0.05, 0.2, 0.5]) {
+    const data = mk([["a", "#ff0000", 1 - share], ["b", "#00ff00", share]]);
+    const img = Art.gradientImage(w, h, data, { grain: false, scrim: false });
+    let green = 0;
+    for (let i = 1; i < img.buf.length; i += 4) green += img.buf[i];
+    green /= img.W * img.H;
+    require("assert").ok(Math.abs(green - share) < 0.015, `${w}: expected ${share}, got ${green}`);
+  }
+}
+const { CAT } = require("../SpendCore");
+card("entertainment-food", 338, 158, mk([
+  ["food", CAT.food.color, 500], ["entertainment", CAT.entertainment.color, 2000],
+]), []);

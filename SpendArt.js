@@ -86,10 +86,57 @@ function fillSoftBlob(dc, cx, cy, rx, ry, color, peak, scale) {
   }
 }
 
+// Widget only. Keep the dashboard's CSS and the empty/single-colour treatments.
+// Fit the foreground ellipses from front to back. Each sample tracks the amount
+// still visible through the smaller colours, including clipping at card edges.
+function widgetGradientSpec(byCat) {
+  const cats = (byCat || []).filter(c => c.id !== "review" && c.share > 0)
+    .sort((a, b) => b.share - a.share);
+  if (cats.length < 2) return gradientSpec(cats.map(c => ({ ...c, share: 1 })));
+  const total = cats.reduce((sum, c) => sum + c.share, 0);
+  const slots = SLOTS.slice(0, 5).concat([
+    { x: 0.48, y: 0.94 }, { x: 0.05, y: 0.42 }, { x: 0.48, y: 0.45 },
+    { x: 0.64, y: 0.06 }, { x: 0.98, y: 0.38 },
+  ]);
+  const n = 40, remaining = new Float64Array(n * n).fill(1);
+  const distances = new Float64Array(n * n);
+  const blobs = [];
+  for (let i = cats.length - 1; i > 0; i--) {
+    const c = cats[i], slot = slots[i];
+    const aspect = slot.rx ? slot.ry / slot.rx : 1.3;
+    for (let j = 0; j < remaining.length; j++) {
+      const dx = (j % n + 0.5) / n - slot.x;
+      const dy = ((Math.floor(j / n) + 0.5) / n - slot.y) / aspect;
+      distances[j] = Math.sqrt(dx * dx + dy * dy);
+    }
+    function coverage(radius, commit) {
+      let sum = 0;
+      for (let j = 0; j < remaining.length; j++) {
+        const t = Math.max(0, 1 - distances[j] / radius);
+        const weight = remaining[j] * 0.98 * t * t * (3 - 2 * t);
+        sum += weight;
+        if (commit) remaining[j] -= weight;
+      }
+      return sum / remaining.length;
+    }
+    let low = 0, high = 3;
+    for (let step = 0; step < 14; step++) {
+      const mid = (low + high) / 2;
+      if (coverage(mid, false) < c.share / total) low = mid;
+      else high = mid;
+    }
+    coverage(high, true);
+    blobs.unshift({ x: slot.x, y: slot.y, rx: high, ry: high * aspect, color: c.color, alpha: 0.98 });
+  }
+  // The largest category fills all remaining space, with the original lower-left glow.
+  blobs.unshift({ ...SLOTS[0], color: cats[0].color, alpha: 0.98 });
+  return { base: shade(cats[0].color, -0.20), blobs };
+}
+
 // Draws the card background (no text). w/h in points; scale = pixels per point.
 function gradientImage(w, h, byCat, opts) {
   const o = Object.assign({ scale: 2, grain: true, scrim: true, seed: 7, scrimBottom: 0.16, scrimTop: 0.06, uniform: 0 }, opts || {});
-  const S = o.scale, spec = gradientSpec(byCat);
+  const S = o.scale, spec = widgetGradientSpec(byCat);
   const dc = new DrawContext();
   dc.size = new Size(w * S, h * S);
   dc.opaque = true;

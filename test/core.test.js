@@ -95,6 +95,16 @@ t("vpa rule beats payee rule; override beats both", () => {
 const iso = (d, h, m) => new Date(2026, 11, d, h, m, 0).toISOString();
 const rec = (ts, msg) => ts + "\n" + msg + "\n@@@@\n";
 
+t("distinct references and later repeated purchases count separately", () => {
+  const second = S.hdfcSent.replace("636912345678", "636912345679");
+  const inbox = rec(iso(22, 9, 12), S.hdfcSent) + rec(iso(22, 9, 13), second)
+    + rec(iso(22, 10, 0), S.hdfcSent) + rec(iso(22, 11, 0), S.card)
+    + rec(iso(22, 11, 1), S.card) + rec(iso(22, 12, 0), S.card);
+  const ledger = C.buildLedger(inbox, {}, {});
+  assert.strictEqual(ledger.length, 4);
+  assert.strictEqual(new Set(ledger.map(t => t.id)).size, 4);
+});
+
 t("inbox -> ledger dedupes same ref and near-duplicate alerts", () => {
   const inbox =
     rec(iso(22, 9, 12), S.hdfcSent) + rec(iso(22, 9, 12), S.hdfcSent) +     // exact repeat

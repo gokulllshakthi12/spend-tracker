@@ -183,6 +183,19 @@ function categorize(txn, rules, overrides) {
   return { cat: "review", source: "none" };
 }
 
+// Different bank references identify separate payments, even seconds apart.
+// Without a reference, only suppress matching alerts within two minutes.
+function isDuplicate(ledger, p, ts) {
+  if (p.manualCat) return false;
+  for (let i = ledger.length - 1; i >= 0 && ts - ledger[i].ts < 120000; i--) {
+    const t = ledger[i];
+    if (t.manualCat || t.direction !== p.direction || t.amount !== p.amount) continue;
+    if (t.ref && p.ref && t.ref !== p.ref) continue;
+    if (!t.payee || !p.payee || payeeKey(t.payee) === payeeKey(p.payee)) return true;
+  }
+  return false;
+}
+
 function buildLedger(inboxText, rules, overrides) {
   const recs = parseInbox(inboxText);
   const seen = new Set();
@@ -190,18 +203,10 @@ function buildLedger(inboxText, rules, overrides) {
   for (const r of recs) {
     const p = parseSms(r.text);
     if (!p) continue;
-    const id = p.manualCat ? "m" + hash(r.ts + p.text) : (p.ref ? "r" + p.ref : "h" + hash(p.text.toLowerCase()));
-    if (seen.has(id)) continue;
-    // Same amount within 2 minutes, same payee or one unknown: duplicate alert from a second sender.
-    let dupe = false;
-    if (!p.manualCat) {
-      for (let i = out.length - 1; i >= 0 && r.ts - out[i].ts < 120000; i--) {
-        const t = out[i];
-        if (!t.manualCat && t.direction === p.direction && t.amount === p.amount &&
-            (!t.payee || !p.payee || payeeKey(t.payee) === payeeKey(p.payee))) { dupe = true; break; }
-      }
-    }
-    if (dupe) continue;
+    let id = p.manualCat ? "m" + hash(r.ts + p.text) : (p.ref ? "r" + p.ref : "h" + hash(p.text.toLowerCase()));
+    // Preserve existing override keys for the first occurrence.
+    if (!p.ref && !p.manualCat && seen.has(id)) id += "-" + r.ts;
+    if (seen.has(id) || isDuplicate(out, p, r.ts)) continue;
     seen.add(id);
     const txn = Object.assign({ id, ts: r.ts }, p);
     const k = categorize(txn, rules, overrides);
@@ -329,6 +334,6 @@ function demoInbox(now) {
 
 module.exports = {
   CATEGORIES, CAT, KEYWORDS, payeeKey, hash, titleCase, fmtINR, fmtCompact, groupIndian,
-  parseSms, parseInbox, categorize, buildLedger, rangeFor, previousMonthRange, summarize,
+  parseSms, parseInbox, isDuplicate, categorize, buildLedger, rangeFor, previousMonthRange, summarize,
   suggestCeiling, monthName, startOfDay, sharesFor, demoInbox,
 };

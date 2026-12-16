@@ -61,28 +61,29 @@ function link(mode) {
 }
 
 // ---------------------------------------------------------------- styling
-// Font sets. Default "sf" = SF Pro Bold/Medium, the same family as Apple's own widgets and your approved card.
-// Switch per widget with the widget Parameter: "rounded" or "avenir" (e.g. "rounded", "avenir flat").
+// Default to the rounded variant of the iOS system font.
+// Switch per widget with the widget Parameter: "sf", "rounded" or "avenir" (e.g. "rounded", "avenir flat").
 const FONT_SETS = {
   sf: {
     hero: s => Font.boldSystemFont(s), label: s => Font.mediumSystemFont(s),
     body: s => Font.regularSystemFont(s), value: s => Font.semiboldSystemFont(s),
   },
   rounded: {
-    hero: s => Font.boldRoundedSystemFont(s), label: s => Font.mediumSystemFont(s),
-    body: s => Font.regularSystemFont(s), value: s => Font.semiboldRoundedSystemFont(s),
+    hero: s => Font.boldRoundedSystemFont(s), label: s => Font.mediumRoundedSystemFont(s),
+    body: s => Font.regularRoundedSystemFont(s), value: s => Font.semiboldRoundedSystemFont(s),
   },
   avenir: {
     hero: s => new Font("AvenirNext-Bold", s), label: s => new Font("AvenirNext-Medium", s),
     body: s => new Font("AvenirNext-Regular", s), value: s => new Font("AvenirNext-DemiBold", s),
   },
 };
-let FONT = FONT_SETS.sf;
+let FONT = FONT_SETS.rounded;
 function pickFont(param, settings) {
   const p = String(param || "").toLowerCase();
   if (p.includes("avenir")) return FONT_SETS.avenir;
   if (p.includes("rounded")) return FONT_SETS.rounded;
-  return FONT_SETS[(settings && settings.font) || "sf"] || FONT_SETS.sf;
+  if (p.split(/\s+/).includes("sf")) return FONT_SETS.sf;
+  return FONT_SETS[settings && settings.font] || FONT_SETS.rounded;
 }
 const INK = { // dynamic colours for flat areas (light + dark)
   bg: Color.dynamic(new Color("#FFFFFF"), new Color("#000000")),
@@ -228,7 +229,8 @@ function buildWidget(family, st, param) {
   else if (family === "large" || family === "extraLarge") w = buildLarge(st, art);
   else if (family === "small") w = buildSmall(st, style, art);
   else w = buildMedium(st, style, art);
-  w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
+  // Earliest eligible refresh. Scriptable cannot force a WidgetKit reload on ingest.
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
 
@@ -338,12 +340,14 @@ async function runIngest(textIn) {
   if (!raw) return "empty";
   const p = Core.parseSms(raw);
   if (!p) return "ignored"; // OTPs, failed payments, promos: never stored
-  const before = (await readText("inbox.log", "")).replace(/\s+/g, " ");
-  if (p.ref ? before.includes(p.ref) : before.includes(p.text)) return "duplicate";
-  await appendInbox(new Date().toISOString(), raw);
+  const now = new Date();
+  const inbox = await readText("inbox.log", "");
+  const ledger = Core.buildLedger(inbox, {}, {});
+  if ((p.ref && ledger.some(t => t.ref === p.ref)) || Core.isDuplicate(ledger, p, now.getTime())) return "duplicate";
+  await appendInbox(now.toISOString(), raw);
   if (p.direction !== "debit") return "credit saved";
   const st = await loadState(false);
-  const t = st.ledger.find(x => x.text === p.text);
+  const t = st.ledger.find(x => x.ts === now.getTime() && x.text === p.text);
   if (!t) return "duplicate";
   const name = t.payee || t.vpa || "Unknown";
   const line = Core.fmtINR(t.amount, { paise: true }) + " · " + name + " · " + (t.needsReview ? "needs a category" : Core.CAT[t.cat].name);
@@ -354,7 +358,7 @@ async function runIngest(textIn) {
     n.openURL = link("review");
     await n.schedule();
   }
-  return line;
+  return line + " · Month total " + Core.fmtINR(st.sum.total, { paise: true });
 }
 
 // ---------------------------------------------------------------- settings + menu
