@@ -101,6 +101,21 @@ function text(parent, s, font, color, o) {
   if (x.right) t.rightAlignText();
   return t;
 }
+function widgetTotal(parent, amount, size, color) {
+  const row = parent.addStack();
+  row.layoutHorizontally();
+  row.centerAlignContent();
+  const digits = Core.fmtINR(amount).replace(/^₹/, "");
+  // Scriptable scales each text element separately. Reduce the symbol too
+  // when a long total will shrink to fit the card.
+  const capacity = size === 36 ? 5 : 10;
+  const scale = Math.max(0.5, Math.min(1, capacity / digits.length));
+  text(row, "₹", Font.regularSystemFont(Math.round(size * 0.8 * scale)), color, { lines: 1 });
+  row.addSpacer(2);
+  text(row, digits, FONT.hero(size), color, { lines: 1, scale: 0.5 });
+  row.addSpacer(null);
+}
+
 function dot(parent, hex) {
   const d = parent.addStack();
   d.size = new Size(9, 9); d.cornerRadius = 4.5; d.backgroundColor = new Color(hex);
@@ -132,7 +147,7 @@ function buildSmall(st, style, art) {
   if (aurora) w.backgroundImage = Art.gradientImage(158, 158, st.shares, art); else w.backgroundColor = INK.bg;
   text(w, Core.monthName(st.now), FONT.label(13), ink.sub);
   w.addSpacer(null);
-  text(w, Core.fmtINR(st.sum.total), FONT.hero(36), ink.fg, { lines: 1, scale: 0.5 });
+  widgetTotal(w, st.sum.total, 36, ink.fg);
   w.addSpacer(2);
   text(w, emptyNote(st) ? "Waiting for data" : daysLeftText(st.sum), FONT.label(12), ink.sub, { lines: 1, scale: 0.8 });
   w.url = link("dashboard");
@@ -147,7 +162,7 @@ function buildMedium(st, style, art) {
   if (aurora) w.backgroundImage = Art.gradientImage(338, 158, st.shares, art); else w.backgroundColor = INK.bg;
   text(w, Core.monthName(st.now), FONT.label(14), ink.sub);
   w.addSpacer(null);
-  text(w, Core.fmtINR(st.sum.total), FONT.hero(44), ink.fg, { lines: 1, scale: 0.5 });
+  widgetTotal(w, st.sum.total, 44, ink.fg);
   w.addSpacer(3);
   text(w, spentLine(st), FONT.label(13), ink.sub, { lines: 1, scale: 0.8 });
   w.url = link("dashboard");
@@ -168,7 +183,7 @@ function buildLarge(st, art) {
   card.backgroundImage = Art.gradientImage(318, 150, st.shares, art);
   const r1 = card.addStack(); text(r1, Core.monthName(st.now), FONT.label(14), ON_GRADIENT.sub); r1.addSpacer(null);
   card.addSpacer(null);
-  const r2 = card.addStack(); text(r2, Core.fmtINR(st.sum.total), FONT.hero(44), ON_GRADIENT.fg, { lines: 1, scale: 0.5 }); r2.addSpacer(null);
+  widgetTotal(card, st.sum.total, 44, ON_GRADIENT.fg);
   card.addSpacer(3);
   const r3 = card.addStack(); text(r3, spentLine(st), FONT.label(13), ON_GRADIENT.sub, { lines: 1, scale: 0.8 }); r3.addSpacer(null);
 

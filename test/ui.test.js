@@ -94,10 +94,31 @@ t("every widget family renders with demo data", async () => {
     assert.ok(widget.refreshAfterDate instanceof Date, family + " has no refreshAfterDate");
   }
 });
+function amountParts(widget) {
+  let row;
+  widget.walk(e => {
+    if (e.kind === "stack" && e.children[0]?.text === "₹") row = e;
+  });
+  assert.ok(row, "missing total row");
+  return row.children.filter(c => c.kind === "text");
+}
+const amountText = w => amountParts(w).map(c => c.text).join("");
+
+t("Home Screen totals pair a smaller regular rupee with rounded bold digits", async () => {
+  for (const family of ["small", "medium", "large", "extraLarge"]) {
+    const { widget } = await run({ family });
+    const [symbol, digits] = amountParts(widget);
+    assert.strictEqual(symbol.font.name, "regularSystemFont");
+    assert.strictEqual(symbol.font.size, family === "small" ? 29 : 35);
+    assert.strictEqual(digits.font.name, "boldRoundedSystemFont");
+    assert.strictEqual(digits.font.size, family === "small" ? 36 : 44);
+    assert.strictEqual(amountText(widget), "₹0");
+  }
+});
 t("small widget shows total and a gradient background", async () => {
   const { widget } = await run({ family: "small", param: "demo" });
   assert.ok(widget.backgroundImage && widget.backgroundImage.drawn > 100, "gradient not drawn");
-  assert.ok(widget.texts().some(s => /^₹[\d,]+$/.test(s)));
+  assert.ok(/^₹[\d,]+$/.test(amountText(widget)));
   const flat = (await run({ family: "small", param: "demo flat" })).widget;
   assert.ok(!flat.backgroundImage && flat.backgroundColor, "flat variant should use a colour");
 });
@@ -112,14 +133,14 @@ t("font choice via widget parameter", async () => {
   const rounded = (await run({ family: "small", param: "demo" })).widget;
   const sf = (await run({ family: "small", param: "demo sf" })).widget;
   const av = (await run({ family: "small", param: "demo avenir" })).widget;
-  const hero = w => w.children.find(c => c.kind === "text" && /^₹/.test(c.text)).font;
+  const hero = w => amountParts(w)[1].font;
   assert.strictEqual(hero(rounded).name, "boldRoundedSystemFont");
   assert.strictEqual(hero(sf).name, "boldSystemFont");
   assert.strictEqual(hero(av).name, "AvenirNext-Bold");
 });
 t("empty state is friendly, not broken", async () => {
   const { widget } = await run({ family: "medium" });
-  assert.ok(widget.texts().includes("₹0"));
+  assert.strictEqual(amountText(widget), "₹0");
   assert.ok(widget.texts().some(s => /Waiting for your first transaction/.test(s)));
 });
 t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async () => {
@@ -127,7 +148,7 @@ t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async 
   const first = await run({ sms: SMS });
   assert.ok(first.out.includes("Month total ₹20"), first.out);
   const fresh = (await run({ family: "medium" })).widget;
-  assert.ok(fresh.texts().includes("₹20"));
+  assert.strictEqual(amountText(fresh), "₹20");
   assert.ok(Math.abs(fresh.refreshAfterDate - Date.now() - 300000) < 5000);
   assert.ok(/₹20 · Gokul K · needs a category/.test(first.out), first.out);
   assert.strictEqual(notifications.length, 1);
@@ -172,7 +193,7 @@ t("two quick payments with different references both reach the next widget", asy
   const total = result => Number(result.out.split("Month total ₹")[1].replace(/,/g, ""));
   assert.strictEqual(total(next) - total(first), 71);
   const fresh = (await run({ family: "medium" })).widget;
-  assert.ok(fresh.texts().includes(require("../SpendCore").fmtINR(total(next))));
+  assert.strictEqual(amountText(fresh), require("../SpendCore").fmtINR(total(next)));
 });
 t("dashboard HTML is produced with three ranges", async () => {
   webviews = [];
