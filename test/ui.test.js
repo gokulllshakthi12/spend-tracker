@@ -61,13 +61,14 @@ class Alert {
 let notifications = [];
 class Notification { async schedule() { notifications.push(this); } }
 class DateFormatter { string(d) { return d.toISOString(); } }
-let webviews = [];
+let webviews = [], ready = true;
 let taps = [], updates = [];
 class WebView {
   static async loadHTML(html) { webviews.push(html); }
   async loadHTML(html) { webviews.push(html); }
-  present() { return new Promise(resolve => { this.close = resolve; }); }
+  present() { assert.ok(this.checked); return new Promise(resolve => { this.close = resolve; }); }
   async evaluateJavaScript(code, callback) {
+    if (!callback) { this.checked = true; return ready; }
     assert.ok(callback && code.endsWith("window.listenForSpendAction(completion)"));
     if (code.startsWith("window.updateSpend(")) updates.push(code);
     if (taps.length) return taps.shift();
@@ -78,6 +79,7 @@ class WebView {
 
 let setWidget = null, shortcutOut = null;
 Object.assign(globalThis, {
+  Timer: { schedule: (_, repeat, fn) => { assert.strictEqual(repeat, false); fn(); } },
   Color, Size, Rect, DrawContext, Font, ListWidget, Alert, Notification, DateFormatter, WebView,
   FileManager: { iCloud: () => FM, local: () => FM },
   URLScheme: { forRunningScript: () => "scriptable:///run?scriptName=Spend" },
@@ -267,6 +269,15 @@ t("custom categories and edited colours survive a fresh import", async () => {
   assert.strictEqual(data.ranges.month.byCat.find(c => c.id === id).amount, 1234);
   assert.ok(data.ranges.month.recent.some(t => t.payee === "Fitness"));
   assert.ok((await run({family:"medium"})).widget.backgroundImage);
+});
+
+t("failed readiness falls back to static live totals with no demo controls", async () => {
+  ready = false;
+  queue = ["View dashboard"];
+  try { await run({}); } finally { ready = true; }
+  const html = webviews.at(-1);
+  assert.ok(html.includes("<h1>Spend</h1>") && !html.includes('id="add"'));
+  assert.ok(html.includes('"amount":1234'));
 });
 
 t("dashboard HTML is produced with three ranges", async () => {

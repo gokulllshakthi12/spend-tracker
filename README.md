@@ -45,3 +45,5 @@ node test/core.test.js
 node test/ui.test.js
 node test/render.js
 ```
+
+If Spend opens to a blank screen, follow the [backup instructions](SETUP.md#if-spend-opens-to-a-blank-screen).

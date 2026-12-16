@@ -45,3 +45,7 @@ Open **Settings → Manage entries**.
 ## Privacy and updates
 
 Spend keeps the original records for undo. Keep the entire **iCloud Drive → Scriptable → spend** folder private and intact. When updating, replace only the four JavaScript files. Share the [project link](https://github.com/gokulllshakthi12/spend-tracker) with friends.
+
+## If Spend opens to a blank screen
+
+Close the blank screen. In Files, open the **Optional** folder in the extracted ZIP and copy **SpendBackup.js** into **iCloud Drive → Scriptable** beside the four installed scripts. Keep its name unchanged. In Scriptable, tap **SpendBackup** and choose **View dashboard**, **Add expense** or **Manage entries**. Reopen SpendBackup after adding an expense to see your updated total. Both scripts use the same spending data. Keep the **spend** folder intact.

@@ -280,9 +280,22 @@ async function showDashboard(st) {
   if (st.demo) return WebView.loadHTML(html, null, new Size(390, 844), false);
 
   const view = new WebView();
-  await view.loadHTML(html);
-  const closed = view.present(false).then(() => null);
-  // Wait for a single tap or dismissal. Never poll the WebView.
+  // Verify the real page just as SpendCheck does. Give the sheet time to
+  // appear before opening a long-lived Scriptable completion callback.
+  let closed;
+  try {
+    await view.loadHTML(html);
+    const ready = await view.evaluateJavaScript(
+      '!!(document.getElementById("hTotal").textContent && document.getElementById("add") && typeof window.listenForSpendAction === "function")'
+    );
+    if (!ready) return backupDashboard(st);
+    closed = Promise.resolve(view.present(false)).then(() => null);
+    const shown = new Promise(resolve => Timer.schedule(600, false, () => resolve(true)));
+    if (!await Promise.race([closed, shown])) return;
+  } catch (error) {
+    console.error(String(error));
+    return backupDashboard(st);
+  }
   let update = "";
   for (;;) {
     const tap = view.evaluateJavaScript(update + "window.listenForSpendAction(completion)", true);
@@ -301,6 +314,18 @@ async function showDashboard(st) {
     update = "window.updateSpend(" + JSON.stringify(fresh) + ");";
     if (editor) update += "window.editCategories();";
   }
+}
+
+// The same static presentation path as the display check, with real totals.
+async function backupDashboard(st) {
+  const data = dashboardData(st);
+  data.demo = true; // Hide live controls in the static page.
+  const html = Dash.dashboardHtml(data).replace("<h1>Spend demo</h1>", "<h1>Spend</h1>");
+  await actionMenu("Spend", Core.fmtINR(st.sum.total) + " this month", [
+    ["View dashboard", () => WebView.loadHTML(html, null, new Size(390, 844), false)],
+    ["Add expense", () => runAdd({})],
+    ["Manage entries", manageEntries],
+  ]);
 }
 
 // ---------------------------------------------------------------- review (teach the app what a payee is)
@@ -549,6 +574,8 @@ if (importError) {
   Script.setWidget(buildWidget(config.widgetFamily || "medium", state, args.widgetParameter));
 } else if (typeof args.shortcutParameter === "string" && args.shortcutParameter.length) {
   Script.setShortcutOutput(await runIngest(args.shortcutParameter));
+} else if (q.mode === "backup" || (typeof Script.name === "function" && Script.name() === "SpendBackup")) {
+  await backupDashboard(await loadState(false));
 } else if (q.mode === "review") {
   await runReview(await loadState(false));
 } else if (q.mode === "add") {
