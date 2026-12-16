@@ -149,7 +149,7 @@ t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async 
   assert.ok(first.out.includes("Month total ₹20"), first.out);
   const fresh = (await run({ family: "medium" })).widget;
   assert.strictEqual(amountText(fresh), "₹20");
-  assert.ok(Math.abs(fresh.refreshAfterDate - Date.now() - 60000) < 5000);
+  assert.ok(Math.abs(fresh.refreshAfterDate - Date.now() - 300000) < 5000);
   assert.ok(/₹20 · Gokul K · needs a category/.test(first.out), first.out);
   assert.strictEqual(notifications.length, 1);
   assert.ok(/mode=review/.test(notifications[0].openURL));

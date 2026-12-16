@@ -245,7 +245,7 @@ function buildWidget(family, st, param) {
   else if (family === "small") w = buildSmall(st, style, art);
   else w = buildMedium(st, style, art);
   // Earliest eligible refresh. Scriptable cannot force a WidgetKit reload on ingest.
-  w.refreshAfterDate = new Date(Date.now() + 60 * 1000);
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
 

@@ -64,7 +64,7 @@ Spend > Settings: monthly budget (default ₹25,000) and the day your month star
 ## Honest limits
 - **Tested here:** the parser, categorizer, month maths, dedupe and the whole script against a mock of Scriptable, plus the gradient and the dashboard rendering in a browser. **Not tested:** on a real iPhone, with your banks' real SMS, or the Shortcuts automation. Expect to adjust the regexes in `SpendCore.js` (`extractPayee`, `findAmount`) after you see your own messages.
 - The sample SMS in the tests are modelled on common formats, not copied from your banks.
-- Spend allows a refresh after one minute. iOS may wait longer. If the Home Screen looks stale, open Scriptable → Spend → Preview Medium widget to see the current numbers and colours. If the preview matches the dashboard but the Home Screen stays stale, remove and re-add just the widget and select Spend again. Keep your data folder intact.
+- Spend allows a refresh after five minutes. iOS may wait longer. If the Home Screen looks stale, open Scriptable → Spend → Preview Medium widget to see the current numbers and colours. If the preview matches the dashboard but the Home Screen stays stale, remove and re-add just the widget and select Spend again. Keep your data folder intact.
 - Separate bank references count separately. Without a reference, matching alerts within two minutes can still merge, and delayed duplicate alerts can count twice.
 - Widget amounts use the normal system digits, so columns line up by right-alignment, not true tabular figures (the dashboard does use tabular figures).
 - Widgets cannot animate or blur; the gradient is drawn as an image. The dashboard (WebView) has the interactive parts.
