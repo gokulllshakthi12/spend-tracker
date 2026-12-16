@@ -47,11 +47,15 @@ async function loadState(useDemo) {
   const settings = Object.assign({ monthStartDay: 1, budget: 25000 }, await readJson("settings.json", {}));
   if (!useDemo && !FM.fileExists(P("inbox.log"))) writeText("inbox.log", ""); // so the Shortcut can append to it
   const inbox = useDemo ? Core.demoInbox(now) : await readText("inbox.log", "");
-  const ledger = Core.buildLedger(inbox, rules, overrides);
+  // Filter after deduplication so a second SMS cannot resurrect a deleted payment.
+  const batches = useDemo ? [] : await deletionHistory();
+  const removed = new Set();
+  for (const batch of batches) for (const id of batch.ids) removed.add(id);
+  const ledger = Core.buildLedger(inbox, rules, overrides).filter(t => !removed.has(t.id));
   const range = Core.rangeFor("month", now, settings.monthStartDay);
   const sum = Core.summarize(ledger, range, now);
   const prev = Core.summarize(ledger, Core.previousMonthRange(range), now);
-  return { now, rules, overrides, settings, ledger, sum, prev, shares: Core.sharesFor(sum), demo: !!useDemo };
+  return { now, rules, overrides, settings, batches, ledger, sum, prev, shares: Core.sharesFor(sum), demo: !!useDemo };
 }
 
 // ---------------------------------------------------------------- links
@@ -389,6 +393,69 @@ async function runSettings(st) {
   writeText("settings.json", JSON.stringify({ budget, monthStartDay: day }));
 }
 
+async function deletionHistory() {
+  return JSON.parse(await readText("deleted.json", "[]"));
+}
+
+async function chooseExpense(entries) {
+  for (let offset = 0; offset < entries.length; offset += 10) {
+    const page = entries.slice(offset, offset + 10);
+    const a = new Alert();
+    a.title = "Choose an expense";
+    for (const t of page) a.addAction(expenseLabel(t));
+    if (offset + page.length < entries.length) a.addAction("Older entries");
+    a.addCancelAction("Cancel");
+    const i = await a.presentSheet();
+    if (i < 0) return null;
+    if (i < page.length) return page[i];
+  }
+}
+
+function expenseLabel(t) {
+  return Core.fmtINR(t.amount, { paise: true }) + " · " + (t.payee || t.vpa || Core.CAT[t.cat].name)
+    + " · " + new Date(t.ts).toLocaleString();
+}
+
+async function manageEntries() {
+  const { ledger, batches, sum } = await loadState(false);
+  const entries = ledger.filter(t => t.direction === "debit").reverse();
+  const last = batches[batches.length - 1];
+  const a = new Alert();
+  a.title = "Manage entries";
+  a.addAction("Delete one expense");
+  a.addAction("Clear this month");
+  if (last) a.addAction("Undo last deletion");
+  a.addCancelAction("Cancel");
+  const i = await a.presentSheet();
+  if (i < 0) return;
+  const next = batches.slice();
+  const confirm = new Alert();
+  if (i === 2) {
+    confirm.title = "Restore deleted entries?";
+    confirm.message = last.label;
+    confirm.addAction("Restore");
+    next.pop();
+  } else {
+    const month = entries.filter(t => t.ts >= sum.range.start && t.ts < sum.range.end);
+    if (!(i === 0 ? entries : month).length) return note("No expenses", "Nothing to delete.");
+    const selected = i === 0 ? [await chooseExpense(entries)] : month;
+    if (!selected[0]) return;
+    const label = i === 0 ? expenseLabel(selected[0]) :
+      month.length + " expenses totalling " + Core.fmtINR(sum.total, { paise: true })
+      + " since " + sum.range.start.toLocaleDateString();
+    confirm.title = i === 0 ? "Delete expense?" : "Clear this spending month?";
+    confirm.message = label + "\n\n" + (i === 1 ? "Includes real payments and test entries. " : "")
+      + "You can undo this in Manage entries.";
+    confirm.addDestructiveAction(i === 0 ? "Delete" : "Clear this month");
+    next.push({ ids: selected.map(t => t.id), label });
+  }
+  confirm.addCancelAction("Cancel");
+  if (await confirm.presentAlert() !== 0) return;
+  if (JSON.stringify(await deletionHistory()) !== JSON.stringify(batches))
+    return note("Entries changed", "Open Manage entries again.");
+  writeText("deleted.json", JSON.stringify(next));
+}
+
 async function runMenu() {
   let st = await loadState(false);
   for (;;) {
@@ -404,6 +471,7 @@ async function runMenu() {
       ["Preview Large widget", async () => buildWidget("large", await loadState(false)).presentLarge()],
       ["Preview with demo data", async () => { const d = await loadState(true); await showDashboard(d); }],
       ["Settings", () => runSettings(st)],
+      ["Manage entries", manageEntries],
       ["Where is my data?", () => note("Data folder", "iCloud Drive/Scriptable/spend\n\ninbox.log (raw SMS)\nrules.json (learned payees)\noverrides.json\nsettings.json")],
     ];
     items.forEach(i => a.addAction(i[0]));

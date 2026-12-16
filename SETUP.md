@@ -69,3 +69,9 @@ Spend > Settings: monthly budget (default ₹25,000) and the day your month star
 - Widget amounts use the normal system digits, so columns line up by right-alignment, not true tabular figures (the dashboard does use tabular figures).
 - Widgets cannot animate or blur; the gradient is drawn as an image. The dashboard (WebView) has the interactive parts.
 - Only debits count as spending. Credits and refunds are stored but ignored for now.
+
+## Correct or reset expenses
+
+Open **Scriptable → Spend → Manage entries**. Choose **Delete one expense** to remove a mistake, then use **Add expense** to enter the correction. **Clear this month** removes every expense in the current budget month, including real payments. Check the total before confirming. **Undo last deletion** restores the most recent deletion or batch.
+
+Deleted expenses disappear from totals and history on the next refresh. The original records stay in inbox.log for recovery. Keep deleted.json alongside it to preserve deletions. Settings and learned rules stay in place.

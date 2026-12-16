@@ -51,6 +51,7 @@ let queue = []; // scripted answers for Alert.presentSheet / presentAlert
 let alertsSeen = [];
 class Alert {
   constructor() { this.actions = []; this.fields = []; this.title = ""; this.message = ""; }
+  addDestructiveAction(s) { this.addAction(s); }
   addAction(s) { this.actions.push(s); } addCancelAction(s) { this.cancel = s; }
   addTextField(ph, v) { const f = { ph, v, setDecimalPadKeyboard() {}, setNumberPadKeyboard() {} }; this.fields.push(f); return f; }
   textFieldValue(i) { return this._vals ? this._vals[i] : this.fields[i].v; }
@@ -194,6 +195,23 @@ t("two quick payments with different references both reach the next widget", asy
   assert.strictEqual(total(next) - total(first), 71);
   const fresh = (await run({ family: "medium" })).widget;
   assert.strictEqual(amountText(fresh), require("../SpendCore").fmtINR(total(next)));
+});
+t("cancel, delete one, clear month and undo without losing new payments", async () => {
+  const total = async () => amountText((await run({ family: "medium" })).widget);
+  const manage = async (...answers) => { queue = [8, ...answers, -1]; await run({}); };
+  const before = await total();
+  await manage(0, 0, -1);
+  assert.strictEqual(await total(), before);
+  await manage(0, 0, 0);
+  assert.notStrictEqual(await total(), before);
+  await manage(2, 0);
+  assert.strictEqual(await total(), before);
+  await manage(1, 0);
+  assert.strictEqual(await total(), "₹0");
+  await run({ q: { mode: "add", amount: "42", cat: "food", note: "Tea" } });
+  assert.strictEqual(await total(), "₹42");
+  await manage(2, 0);
+  assert.strictEqual(await total(), require("../SpendCore").fmtINR(Number(before.replace(/[₹,]/g, "")) + 42));
 });
 t("dashboard HTML is produced with three ranges", async () => {
   webviews = [];
