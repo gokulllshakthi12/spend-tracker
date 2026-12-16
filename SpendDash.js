@@ -69,6 +69,21 @@ header svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;s
 #editor #colors button{display:flex;align-items:center;text-align:left;gap:12px;color:inherit;font-weight:400;width:100%;border-top:1px solid var(--hair);overflow-wrap:anywhere}
 #colors button::before{content:"";flex:none;background:var(--swatch);width:20px;height:20px;border-radius:50%;box-shadow:0 0 0 1px #8885}
 #colors button::after{content:"›";margin-left:auto;color:var(--sub);font-size:22px}
+html:has(#editor[open]){overflow:hidden}
+#editor{overscroll-behavior:contain;max-height:78dvh}
+#editor.menu{position:fixed;inset:var(--top) var(--right) auto auto;margin:0;width:min(270px,calc(100vw - var(--right) - 16px));padding:10px 16px;border-radius:19px;box-shadow:0 10px 34px #0005;max-height:calc(100dvh - var(--top) - 16px)}
+#editor.menu::backdrop{background:#0003;backdrop-filter:none}
+#editor.menu h2{font-size:1.05rem}
+#editor #options button{display:block;width:100%;text-align:left;color:var(--fg);border-top:1px solid var(--hair);font-weight:400}
+#editor .panelTitle{position:sticky;top:-20px;background:var(--card);z-index:1}
+#editor .tools,#moves div{display:flex;align-items:center;justify-content:space-between}
+#moves div{border-top:1px solid var(--hair)}
+#moves span{flex:1;overflow-wrap:anywhere}
+#editor #moves button{width:44px;font-size:22px}
+#editor #remove{color:#ff453a;width:100%;margin-top:12px}
+#editor button:disabled{opacity:.35}
+#editor button:focus:not(:focus-visible){outline:none}
+#editor button:active{opacity:.6}
 </style></head>
 <body>
 <header><h1>${data.demo ? "Spend demo" : "Spend"}</h1>
@@ -90,18 +105,37 @@ function dispatch(action) {
   if (!sendAction || D.demo) return;
   const send = sendAction;
   sendAction = null;
-  panel.close();
+  if (action.type === "category") {
+    panel.setAttribute("aria-busy","true");
+    panel.querySelectorAll("button,input").forEach(el => el.disabled = true);
+  } else panel.close();
   send(action);
 }
 const panel = document.getElementById("editor");
-function openPanel(title, body) {
+let outside = false;
+function onBackdrop(event) {
+  const r = panel.getBoundingClientRect();
+  return event.target === panel && (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom);
+}
+panel.addEventListener("pointerdown", e => { outside = onBackdrop(e); });
+panel.addEventListener("click", e => {
+  if (outside && onBackdrop(e) && !panel.hasAttribute("aria-busy")) {
+    e.stopPropagation();
+    panel.close();
+  }
+  outside = false;
+});
+function openPanel(title, body, menu = false) {
+  panel.removeAttribute("aria-busy");
+  panel.classList.toggle("menu", menu);
+  panel.setAttribute("aria-label", title);
   panel.innerHTML = '<div class="panelTitle"><h2></h2><button type="button" id="dismiss">Done</button></div>'+body;
   panel.querySelector("h2").textContent = title;
   $("dismiss").onclick = () => panel.close();
   if (!panel.open) panel.showModal();
   panel.scrollTop = 0;
 }
-function categoryIds() { return D.order.filter(id => id !== "review"); }
+function categoryIds() { return D.order.filter(id => id !== "review" && !D.cats[id].archived); }
 function addExpense() {
   openPanel("Add expense", '<form><label>Amount in ₹<input id="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" required></label><label>Category<select id="category" required></select></label><button class="save">Add expense</button></form>');
   $("dismiss").textContent = "Cancel";
@@ -122,10 +156,27 @@ function addExpense() {
   };
   amount.focus();
 }
+function settingsMenu() {
+  const rect = $("settings").getBoundingClientRect();
+  openPanel("Settings", '<div id="options"><button id="categories">Categories</button><button data-action="entries">Manage entries</button><button data-action="budget">Budget and month start</button><button data-action="previews">Previews</button><button id="locationInfo">Data location</button></div>', true);
+  panel.style.setProperty("--top", (rect.bottom+8)+"px");
+  panel.style.setProperty("--right", Math.max(12,innerWidth-rect.right)+"px");
+  $("categories").onclick = () => window.editCategories();
+  $("locationInfo").onclick = () => openPanel("Data location","<p>Files → iCloud Drive → Scriptable → spend</p>");
+}
 window.editCategories = function() {
-  openPanel("Categories", '<button id="create">+ New category</button><div id="colors"></div>');
+  const ids = categoryIds();
+  const removed = D.order.filter(id => D.cats[id].archived);
+  openPanel("Categories", '<div class="tools"><button id="create">+ New category</button><button id="arrange">Reorder</button></div><div id="colors"></div>');
   $("create").onclick = () => colorEditor(null);
-  for (const id of categoryIds()) {
+  $("arrange").onclick = () => arrange(ids);
+  $("arrange").disabled = ids.length < 2;
+  for (const id of ids.concat(removed)) {
+    if (id === removed[0]) {
+      const label = document.createElement("p");
+      label.textContent = "Deleted categories";
+      $("colors").appendChild(label);
+    }
     const button = document.createElement("button");
     button.textContent = D.cats[id].name;
     button.style.setProperty("--swatch", D.cats[id].color);
@@ -133,23 +184,69 @@ window.editCategories = function() {
     $("colors").appendChild(button);
   }
 };
+function arrange(ids) {
+  openPanel("Reorder", '<button id="cancel">Cancel</button><div id="moves"></div>');
+  $("dismiss").textContent = "Save";
+  $("dismiss").onclick = () => dispatch({type:"category",order:ids});
+  $("cancel").onclick = () => window.editCategories();
+  ids.forEach((id,i) => {
+    const row = document.createElement("div");
+    const name = document.createElement("span");
+    name.textContent = D.cats[id].name;
+    row.appendChild(name);
+    for (const step of [-1,1]) {
+      const button = document.createElement("button");
+      button.textContent = step < 0 ? "↑" : "↓";
+      button.setAttribute("aria-label","Move "+name.textContent+(step < 0 ? " up" : " down"));
+      button.disabled = !ids[i+step];
+      button.onclick = () => {
+        const j = ids.indexOf(id), k = j+step;
+        if (!ids[k]) return;
+        const other = row.parentNode.children[k];
+        if (step < 0) other.before(row); else other.after(row);
+        [ids[j],ids[k]] = [ids[k],ids[j]];
+        Array.from($("moves").children).forEach((el,n) => {
+          el.children[1].disabled = n === 0;
+          el.children[2].disabled = n === ids.length-1;
+        });
+        row.scrollIntoView({block:"nearest"});
+      };
+      row.appendChild(button);
+    }
+    $("moves").appendChild(row);
+  });
+}
 function colorEditor(id) {
   const current = id && D.cats[id];
-  openPanel(current ? current.name : "New category", '<form>' +
-    (current ? '' : '<label>Category name<input id="catName" maxlength="32" required placeholder="e.g. Fitness"></label>') +
-    '<label class="colorRow">Category color<input id="color" type="color"></label><button class="save">Save</button></form>');
+  const removed = current && current.archived;
+  openPanel(removed ? "Restore category" : current ? "Edit category" : "New category",
+    '<form><label>Category name<input id="catName" maxlength="32" required placeholder="e.g. Fitness"></label>'+
+    '<label class="colorRow">Category color<input id="color" type="color"></label><button class="save">'+(removed?"Restore":"Save")+'</button></form>'+
+    (current && !removed ? '<button id="remove">Delete category</button>' : ''));
   $("dismiss").textContent = "Back";
-  $("dismiss").onclick = window.editCategories;
+  $("dismiss").onclick = () => window.editCategories();
   $("color").value = current ? current.color : "#00B8A9";
-  if (!current) {
-    $("catName").oninput = () => $("catName").setCustomValidity("");
-    $("catName").focus();
+  $("catName").value = current ? current.name : "";
+  $("catName").oninput = () => $("catName").setCustomValidity("");
+  if (!current) $("catName").focus();
+  if ($("remove")) {
+    if (categoryIds().length === 1) {
+      $("remove").disabled = true;
+      $("remove").textContent = "Keep at least one category";
+    }
+    $("remove").onclick = () => {
+      openPanel("Delete category?", '<p id="explain"></p><button id="remove">Delete category</button>');
+      $("explain").textContent = current.name+" will be removed from Add expense. Past expenses and totals stay intact. You can restore it anytime.";
+      $("dismiss").textContent = "Cancel";
+      $("dismiss").onclick = () => colorEditor(id);
+      $("remove").onclick = () => dispatch({type:"category",id,archived:true});
+    };
   }
   panel.querySelector("form").onsubmit = event => {
     event.preventDefault();
-    const name = current ? current.name : $("catName").value.trim();
-    if (!current && (!name || D.order.some(key => D.cats[key].name.toLowerCase() === name.toLowerCase()))) {
-      $("catName").setCustomValidity(name ? "That category already exists." : "Enter a name.");
+    const name = $("catName").value.trim();
+    if (!name || D.order.some(key => key !== id && D.cats[key].name.toLowerCase() === name.toLowerCase())) {
+      $("catName").setCustomValidity(name ? "Name in use. Check deleted categories too." : "Enter a name.");
       $("catName").reportValidity();
       return;
     }
@@ -160,13 +257,14 @@ document.addEventListener("click", event => {
   const button = event.target.closest("[data-action]");
   if (!button || !sendAction || D.demo) return;
   if (button.dataset.action === "add") addExpense();
+  else if (button.dataset.action === "settings") settingsMenu();
   else dispatch(button.dataset.action);
 });
 window.updateSpend = data => { D = data; render(cur, false); };
 const $ = id => document.getElementById(id);
 const fmt = n => { const v=Math.round(Math.abs(n)).toString(); const l=v.slice(-3), r=v.slice(0,-3).replace(/\\B(?=(\\d{2})+(?!\\d))/g,","); return "₹"+(r?r+",":"")+l; };
 const DAYS=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const order = D.order, reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let cur = "month", sel = -1, layerA = true;
 
 function setGradient(css){ const a=$(layerA?"gB":"gA"), b=$(layerA?"gA":"gB"); a.style.background=css; a.style.opacity=1; b.style.opacity=0; layerA=!layerA; }
@@ -183,7 +281,7 @@ function render(r, first){
   $("hLabel").textContent = R.label;
   $("hTotal").textContent = fmt(R.total);
   $("hSub").textContent = r==="month" ? "Spent this month · "+R.daysLeft+" days left" : (r==="week" ? "Spent this week" : "Spent this year");
-  $("cats").innerHTML = R.byCat.length ? R.byCat.map(e=>{const c=D.cats[e.id];return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+escapeText(c.name)+'<small>'+e.count+(e.count===1?" transaction":" transactions")+'</small></span><span class="amt">'+fmt(e.amount)+'</span></div>';}).join("") : '<div class="empty">No spending yet</div>';
+  $("cats").innerHTML = R.byCat.length ? R.byCat.slice().sort((a,b)=>D.order.indexOf(a.id)-D.order.indexOf(b.id)).map(e=>{const c=D.cats[e.id];return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+escapeText(c.name)+'<small>'+e.count+(e.count===1?" transaction":" transactions")+'</small></span><span class="amt">'+fmt(e.amount)+'</span></div>';}).join("") : '<div class="empty">No spending yet</div>';
   $("rev").innerHTML = !D.demo && r === "month" && R.review.count
     ? '<button class="chip" data-action="review">Review ('+R.review.count+')</button>' : "";
   $("recent").innerHTML = R.recent.length ? R.recent.slice(0,12).map(t=>{const c=D.cats[t.cat], d=new Date(t.ts);return '<div><span class="dot" style="background:'+c.color+'"></span><span class="nm">'+escapeText(t.payee||"Unknown")+'<small>'+escapeText(c.name)+' · '+DAYS[d.getDay()]+' '+d.getDate()+' '+MON[d.getMonth()]+'</small></span><span class="amt">'+fmt(t.amount)+'</span></div>';}).join("") : '<div class="empty">Nothing here yet</div>';

@@ -18,15 +18,18 @@ const CATEGORIES = [
 const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 
 // Keep IDs stable so changing a colour also updates past spending.
-function applyCategory({ id, name, color }) {
+function applyCategory({ id, name, color, archived = false, rank }) {
   if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error("Invalid category colour");
   if (CAT[id] && CAT[id].id === id && id !== "review") {
-    CAT[id].color = color;
+    const c = CAT[id];
+    if (typeof name === "string" && name.trim() && name.length <= 32 && name.trim() !== c.name)
+      c.short = c.name = name.trim();
+    Object.assign(c, {color, archived, rank});
     return;
   }
   if (!/^custom[0-9a-z]+$/.test(id) || typeof name !== "string" || !name.trim() || name.length > 32)
     throw new Error("Invalid category");
-  const category = { id, name: name.trim(), short: name.trim(), color };
+  const category = { id, name: name.trim(), short: name.trim(), color, archived, rank };
   CAT[id] = category;
   CATEGORIES.push(category);
 }

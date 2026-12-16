@@ -160,11 +160,11 @@ t("empty state is friendly, not broken", async () => {
 });
 t("Spend opens directly and settings leads to previews", async () => {
   alertsSeen = [];
-  taps = ["settings"];
-  queue = ["Previews", -1];
+  taps = ["previews"];
+  queue = [-1];
   await run({});
   assert.ok(webviews.at(-1).includes('aria-label="Add expense"'));
-  assert.deepStrictEqual(alertsSeen.map(a => a.title), ["Settings", "Previews"]);
+  assert.deepStrictEqual(alertsSeen.map(a => a.title), ["Previews"]);
 });
 t("Shortcut ingest appends, parses, notifies for unknown payee, dedupes", async () => {
   notifications = [];
@@ -227,7 +227,7 @@ t("two quick payments with different references both reach the next widget", asy
 });
 t("cancel, delete one, clear month and undo without losing new payments", async () => {
   const total = async () => amountText((await run({ family: "medium" })).widget);
-  const manage = async (...answers) => { taps = ["settings"]; queue = ["Manage entries", ...answers]; await run({}); };
+  const manage = async (...answers) => { taps = ["entries"]; queue = [...answers]; await run({}); };
   const before = await total();
   await manage(0, 0, -1);
   assert.strictEqual(await total(), before);
@@ -251,9 +251,9 @@ t("Add updates the open dashboard", async () => {
 });
 t("custom categories and edited colours survive a fresh import", async () => {
   updates = [];
-  taps = ["settings", { type: "category", name: "Fitness", color: "#aa00bb" },
+  taps = [{ type: "category", name: "Fitness", color: "#aa00bb" },
     { type: "category", id: "food", color: "#012345" }];
-  queue = ["Categories"];
+  queue = [];
   await run({});
   assert.ok(updates[0].includes("window.editCategories()"));
   const saved = JSON.parse(fs.readFileSync(path.join(tmp, "spend", "categories.json")));
@@ -269,6 +269,33 @@ t("custom categories and edited colours survive a fresh import", async () => {
   assert.strictEqual(data.ranges.month.byCat.find(c => c.id === id).amount, 1234);
   assert.ok(data.ranges.month.recent.some(t => t.payee === "Fitness"));
   assert.ok((await run({family:"medium"})).widget.backgroundImage);
+});
+
+t("category changes preserve the original expense files and historical totals", async () => {
+  const dir = path.join(tmp, "spend");
+  const snapshot = () => fs.readdirSync(dir).filter(f => f !== "categories.json").sort()
+    .map(f => [f,fs.readFileSync(path.join(dir,f),"utf8")]);
+  const before = snapshot();
+  const data = () => JSON.parse(webviews.at(-1).match(/let D = (.*);/)[1]);
+  const original = data();
+  const ids = original.order.filter(id => id !== "review").reverse();
+  const custom = ids[0];
+  const reload = async () => { delete require.cache[require.resolve("../SpendCore")]; await run({}); };
+  taps = [{type:"category", id:"food", name:"Dining", color:"#ffffff"},
+    {type:"category", order:ids}, {type:"category", id:custom, archived:true}];
+  await run({});
+  await reload();
+  assert.deepStrictEqual(data().order.filter(id => id !== "review"), ids);
+  assert.strictEqual(data().cats.food.name, "Dining");
+  assert.ok(data().cats[custom].archived);
+  assert.deepStrictEqual(data().ranges.month.byCat, original.ranges.month.byCat);
+  assert.strictEqual(data().ranges.month.total, original.ranges.month.total);
+  taps = [{type:"category", id:custom, name:"Sports", color:"#123456"}];
+  await run({});
+  await reload();
+  assert.strictEqual(data().cats[custom].archived, false);
+  assert.ok(data().ranges.month.recent.some(t => t.payee === "Sports"));
+  assert.deepStrictEqual(snapshot(), before);
 });
 
 t("failed readiness falls back to static live totals with no demo controls", async () => {
@@ -292,8 +319,8 @@ t("dashboard HTML is produced with three ranges", async () => {
 });
 t("demo dashboard writes a previewable HTML file", async () => {
   webviews = [];
-  taps = ["settings"];
-  queue = ["Previews", "Demo dashboard"];
+  taps = ["previews"];
+  queue = ["Demo dashboard"];
   await run({});
   const html = webviews[webviews.length - 1];
   assert.ok(html, "no demo dashboard");

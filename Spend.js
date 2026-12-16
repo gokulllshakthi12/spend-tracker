@@ -267,7 +267,7 @@ function dashboardData(st) {
     year: String(now.getFullYear()),
   };
   const data = { demo: st.demo, cats: {}, order: Core.CATEGORIES.map(c => c.id), ranges: {}, gradients: {} };
-  Core.CATEGORIES.forEach(c => data.cats[c.id] = { name: c.name, color: c.color });
+  Core.CATEGORIES.forEach(c => data.cats[c.id] = { name: c.name, color: c.color, archived: !!c.archived });
   for (const k of Object.keys(sums)) {
     data.ranges[k] = Dash.rangeData(Core, sums[k], labels[k], todayMs);
     data.gradients[k] = Art.gradientCss(Art.gradientSpec(Core.sharesFor(sums[k])));
@@ -307,7 +307,9 @@ async function showDashboard(st) {
       await saveCategory(action);
       editor = true;
     }
-    else if (action === "settings") editor = await moreOptions();
+    else if (action === "entries") await manageEntries();
+    else if (action === "budget") await runSettings(await loadState(false));
+    else if (action === "previews") await previews();
     else if (action === "review") await runReview(await loadState(false));
     else return;
     const fresh = dashboardData(await loadState(false));
@@ -331,9 +333,9 @@ async function backupDashboard(st) {
 // ---------------------------------------------------------------- review (teach the app what a payee is)
 if (Core) {
   const categories = JSON.parse(await readText("categories.json", "{}"));
-  Object.values(categories).forEach(Core.applyCategory);
+  applyCategories(categories);
 }
-const pickable = () => Core.CATEGORIES.filter(c => c.id !== "review");
+const pickable = () => Core.CATEGORIES.filter(c => c.id !== "review" && !c.archived);
 function when(ts) {
   const d = new Date(ts), df = new DateFormatter(); df.dateFormat = "d MMM, h:mm a";
   return df.string(d);
@@ -380,7 +382,7 @@ async function note(title, message) {
 // ---------------------------------------------------------------- add expense (cash, or anything with no SMS)
 async function runAdd(q) {
   let amount = parseFloat(String(q.amount || "").replace(/,/g, ""));
-  let cat = q.cat && Core.CAT[q.cat] ? q.cat : null;
+  let cat = q.cat && Core.CAT[q.cat] && !Core.CAT[q.cat].archived ? q.cat : null;
   let label = q.note || "";
   if (!(amount > 0)) {
     const a = new Alert(); a.title = "Add expense";
@@ -525,29 +527,38 @@ async function previews() {
   ]);
 }
 
-async function saveCategory(action) {
-  const saved = JSON.parse(await readText("categories.json", "{}"));
-  const name = String(action.name || "").trim();
-  if (!action.id && Core.CATEGORIES.some(c => c.name.toLowerCase() === name.toLowerCase()))
-    return note("Category already exists", "Choose a different name.");
-  const id = action.id || "custom" + Date.now().toString(36);
-  const item = { id, name: action.id ? Core.CAT[id].name : name, color: action.color };
-  Core.applyCategory(item);
-  saved[id] = item;
-  writeText("categories.json", JSON.stringify(saved));
+function applyCategories(saved) {
+  Object.values(saved).forEach(Core.applyCategory);
+  const rank = c => Number.isInteger(c.rank) ? c.rank : Number.MAX_SAFE_INTEGER;
+  Core.CATEGORIES.sort((a, b) => rank(a) - rank(b));
 }
 
-async function moreOptions() {
-  let editor = false;
-  const items = [
-    ["Categories", () => { editor = true; }],
-    ["Manage entries", manageEntries],
-    ["Budget and month start", async () => runSettings(await loadState(false))],
-    ["Previews", previews],
-    ["Data location", () => note("Data location", "Files → iCloud Drive → Scriptable → spend")],
-  ];
-  await actionMenu("Settings", "", items);
-  return editor;
+// Only category metadata changes. Archived IDs still resolve for old transactions.
+async function saveCategory(action) {
+  const saved = JSON.parse(await readText("categories.json", "{}"));
+  const active = pickable().map(c => c.id);
+  if (action.order) {
+    const ids = action.order;
+    if (!Array.isArray(ids) || ids.length !== active.length ||
+        new Set(ids).size !== active.length || !ids.every(id => active.includes(id))) return;
+    ids.forEach((id, rank) => {
+      const {name, color} = Core.CAT[id];
+      saved[id] = {id, name, color, rank};
+    });
+  } else {
+    const old = action.id && Core.CAT[action.id];
+    if (action.id && (!old || old.id !== action.id || old.id === "review")) return;
+    if (action.archived && (!old || active.length <= 1)) return;
+    const id = action.id || "custom" + Date.now().toString(36);
+    const name = String(action.name ?? (old ? old.name : "")).trim();
+    const color = action.color || (old && old.color);
+    if (!name || name.length > 32 || !/^#[0-9a-f]{6}$/i.test(color)) return;
+    if (Core.CATEGORIES.some(c => c.id !== id && c.name.toLowerCase() === name.toLowerCase()))
+      return note("Category already exists", "Choose a different name.");
+    saved[id] = {id, name, color, rank: old ? old.rank : undefined, archived: !!action.archived};
+  }
+  writeText("categories.json", JSON.stringify(saved));
+  applyCategories(saved);
 }
 
 // ---------------------------------------------------------------- entry

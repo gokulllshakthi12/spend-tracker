@@ -28,10 +28,12 @@ The dashboard shows your latest saved spending. Switch between **Week**, **Month
 
 ## 4. Personalise Spend
 
-Tap the gear to open **Settings**.
+Tap the gear to open **Settings**. Tap outside the menu or tap **Done** to close it.
 
 - **Categories → New category** lets you choose a name and colour. Save it before entering the expense.
-- **Categories → an existing category** lets you change its colour. The new colour also applies to past spending.
+- **Categories → an existing category** lets you change its name and colour. Past entries keep their amounts and use the updated name and colour.
+- **Categories → Reorder** lets you move rows with the arrows. Tap **Save** to update the dashboard list and expense picker.
+- **Categories → an existing category → Delete category** removes it from new expenses after confirmation. Existing expenses still count. To bring it back, scroll to **Deleted categories**, tap its name and choose **Restore**.
 - **Budget and month start** lets you set your monthly budget and the day your spending month begins.
 
 ## 5. Correct or reset expenses
